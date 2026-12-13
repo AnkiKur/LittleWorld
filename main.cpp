@@ -22,21 +22,33 @@ static Color C(int r, int g, int b) {
 }
 
 // Object artwork (catalog order)
-static void art(int k, float x, float y, float s, float alpha, float t) {
+static void art(int k, float x, float y, float s, float alpha, float t, float facing, float gait) {
+    const float step=std::sin(gait);
+    const float blink=std::fmod(t,4.7f)<.14f?.16f:1.f;
     auto e=[&](float a, float b, float w, float h, Color c) {
-        DrawEllipse((int)(x+a*s), (int)(y+b*s), w*s, h*s, Fade(c, alpha));
+        DrawEllipse((int)(x+facing*a*s), (int)(y+b*s), w*s, h*s, Fade(c, alpha));
     };
     auto tri=[&](float a, float b, float c, float d, float f, float g, Color col) {
-        Vector2 A{x+a*s, y+b*s}, B{x+c*s, y+d*s}, D{x+f*s, y+g*s};
+        Vector2 A{x+facing*a*s, y+b*s}, B{x+facing*c*s, y+d*s}, D{x+facing*f*s, y+g*s};
         if ((B.x-A.x)*(D.y-A.y)-(B.y-A.y)*(D.x-A.x)>0)std::swap(B, D);
         DrawTriangle(A, B, D, Fade(col, alpha));
     };
     auto line=[&](float a, float b, float c, float d, float w, Color col) {
-        DrawLineEx({x+a*s, y+b*s}, {x+c*s, y+d*s}, w*s, Fade(col, alpha));
+        DrawLineEx({x+facing*a*s, y+b*s}, {x+facing*c*s, y+d*s}, w*s, Fade(col, alpha));
     };
     auto eyes=[&](float a, float b) {
-        e(-a, b, .055, .07, BLACK);
-        e(a, b, .055, .07, BLACK);
+        e(-a, b, .055, .07*blink, BLACK);
+        e(a, b, .055, .07*blink, BLACK);
+    };
+    auto wheel=[&](float a,float b,float radius) {
+        e(a,b,radius,radius,BLACK);
+        e(a,b,radius*.65f,radius*.65f,GRAY);
+        for(int j=0;j<3;j++) {
+            float q=gait*2+j*1.04719755f;
+            float dx=radius*.58f*std::cos(q),dy=radius*.58f*std::sin(q);
+            line(a-dx,b-dy,a+dx,b+dy,.035f,LIGHTGRAY);
+        }
+        e(a,b,radius*.18f,radius*.18f,BLACK);
     };
     Color brown=C(174, 112, 65), pink=C(245, 143, 161), green=C(81, 167, 76), orange=C(248, 145, 45), yellow=C(255, 209, 66), gray=C(151, 168, 184);
     switch (k) {
@@ -213,8 +225,7 @@ static void art(int k, float x, float y, float s, float alpha, float t) {
         case 20:
             e(0,.12,.78,.28,SKYBLUE); e(-.05,-.16,.49,.30,BLUE);
             e(-.22,-.16,.17,.13,RAYWHITE); e(.16,-.16,.17,.13,RAYWHITE);
-            e(-.46,.32,.18,.18,BLACK); e(.46,.32,.18,.18,BLACK);
-            e(-.46,.32,.07,.07,GRAY); e(.46,.32,.07,.07,GRAY); break;
+            wheel(-.46,.32,.18); wheel(.46,.32,.18); break;
         // Satellite
         case 21:
             line(-.82,0,.82,0,.12,GRAY);
@@ -231,7 +242,7 @@ static void art(int k, float x, float y, float s, float alpha, float t) {
             e(-.15,.1,.60,.32,BEIGE); e(-.38,-.16,.25,.30,brown); e(.08,-.16,.25,.30,brown);
             line(.35,.1,.53,-.52,.23,BEIGE); e(.65,-.55,.25,.15,BEIGE);
             e(.7,-.59,.04,.04,BLACK);
-            for(int j=0;j<4;j++) line(-.45+j*.28,.23,-.45+j*.28,.72,.10,brown);
+            for(int j=0;j<4;j++) line(-.45+j*.28,.23,-.45+j*.28+.15*step*(j%2?1:-1),.72-.07*std::max(0.f,step*(j%2?1:-1)),.10,brown);
             break;
         // Rocket
         case 23:
@@ -245,8 +256,7 @@ static void art(int k, float x, float y, float s, float alpha, float t) {
             line(-.25,.18,.25,.18,.035,DARKGREEN); break;
         // Tractor
         case 25:
-            e(-.35,.24,.31,.31,BLACK); e(.48,.35,.20,.20,BLACK);
-            e(-.35,.24,.14,.14,GRAY); e(.48,.35,.09,.09,GRAY);
+            wheel(-.35,.24,.31); wheel(.48,.35,.20);
             line(-.48,.02,.58,.02,.28,green); line(-.38,-.12,-.38,-.49,.40,green);
             line(-.38,-.20,-.38,-.43,.25,SKYBLUE); line(.42,-.10,.42,-.39,.06,GRAY); break;
 
@@ -256,7 +266,7 @@ static void art(int k, float x, float y, float s, float alpha, float t) {
             break;
         // Squirrel
         case 27:
-            e(.48,-.22,.35,.65,brown); e(0,.24,.37,.45,orange); e(-.15,-.28,.32,.30,orange); e(-.27,-.55,.12,.19,brown); e(-.27,-.32,.06,.07,BLACK); e(-.22,.3,.16,.22,BEIGE);
+            e(.48+.08*step,-.22,.35,.65,brown); e(0,.24,.37,.45,orange); e(-.15,-.28,.32,.30,orange); e(-.27,-.55,.12,.19,brown); e(-.27,-.32,.06,.07,BLACK); e(-.22,.3,.16,.22,BEIGE);
             break;
         // Owl
         case 28:
@@ -288,7 +298,7 @@ static void art(int k, float x, float y, float s, float alpha, float t) {
             break;
         // Eagle
         case 35:
-            tri(-.12,0,-.95,-.5,-.65,.38,brown); tri(.12,0,.95,-.5,.65,.38,brown); e(0,.12,.26,.48,brown); e(0,-.3,.24,.24,WHITE); tri(.1,-.3,.43,-.2,.1,-.1,orange); e(.08,-.36,.05,.05,BLACK);
+            tri(-.12,0,-.95,-.5+.35*step,-.65,.38+.25*step,brown); tri(.12,0,.95,-.5+.35*step,.65,.38+.25*step,brown); e(0,.12,.26,.48,brown); e(0,-.3,.24,.24,WHITE); tri(.1,-.3,.43,-.2,.1,-.1,orange); e(.08,-.36,.05,.05,BLACK);
             break;
         // Chicken
         case 36:
@@ -304,11 +314,11 @@ static void art(int k, float x, float y, float s, float alpha, float t) {
             break;
         // Horse
         case 39:
-            e(-.2,.15,.57,.32,brown); line(.23,.12,.4,-.46,.32,brown); e(.52,-.45,.34,.2,brown); e(.37,-.7,.1,.19,BROWN); e(.59,-.51,.05,.06,BLACK); for(int j=0;j<4;j++) line(-.55+j*.25,.3,-.55+j*.25,.77,.1,BROWN); line(-.65,.1,-.9,.45,.12,DARKBROWN);
+            e(-.2,.15,.57,.32,brown); line(.23,.12,.4,-.46,.32,brown); e(.52,-.45,.34,.2,brown); e(.37,-.7,.1,.19,BROWN); e(.59,-.51,.05,.06,BLACK); for(int j=0;j<4;j++) line(-.55+j*.25,.3,-.55+j*.25+.17*step*(j%2?1:-1),.77-.09*std::max(0.f,step*(j%2?1:-1)),.1,BROWN); line(-.65,.1,-.9,.45+.13*step,.12,DARKBROWN);
             break;
         // Mouse
         case 40:
-            line(-.45,.25,-.9,.45,.05,pink); e(0,.2,.48,.33,gray); e(.35,-.02,.29,.26,gray); e(.23,-.27,.18,.18,pink); e(.45,-.08,.05,.06,BLACK); e(.65,.04,.06,.06,pink);
+            line(-.45,.25,-.9,.45+.12*step,.05,pink); e(0,.2,.48,.33,gray); e(.35,-.02,.29,.26,gray); e(.23,-.27,.18,.18,pink); e(.45,-.08,.05,.06,BLACK); e(.65,.04,.06,.06,pink);
             break;
         // Sparrow
         case 41:
@@ -320,7 +330,7 @@ static void art(int k, float x, float y, float s, float alpha, float t) {
             break;
         // Gull
         case 43:
-            tri(0,.05,-.95,-.35,-.55,.23,WHITE); tri(0,.05,.95,-.35,.55,.23,WHITE); e(0,.12,.29,.24,WHITE); e(.24,-.07,.2,.18,WHITE); tri(.4,-.1,.65,0,.4,.05,yellow); e(.29,-.12,.04,.04,BLACK);
+            tri(0,.05,-.95,-.35+.32*step,-.55,.23+.22*step,WHITE); tri(0,.05,.95,-.35+.32*step,.55,.23+.22*step,WHITE); e(0,.12,.29,.24,WHITE); e(.24,-.07,.2,.18,WHITE); tri(.4,-.1,.65,0,.4,.05,yellow); e(.29,-.12,.04,.04,BLACK);
             break;
         // Heron
         case 44:
@@ -364,7 +374,7 @@ static void art(int k, float x, float y, float s, float alpha, float t) {
             break;
         // Bee
         case 54:
-            e(-.18,-.27,.3,.23,WHITE); e(.18,-.27,.3,.23,WHITE); e(0,.1,.48,.3,yellow); for(int j=-1;j<=1;j++)line(j*.19,-.14,j*.19,.34,.09,BLACK); e(.42,.05,.18,.2,BLACK); e(.48,.0,.04,.04,WHITE);
+            e(-.18,-.27,.3,.15+.09*std::abs(step),WHITE); e(.18,-.27,.3,.15+.09*std::abs(step),WHITE); e(0,.1,.48,.3,yellow); for(int j=-1;j<=1;j++)line(j*.19,-.14,j*.19,.34,.09,BLACK); e(.42,.05,.18,.2,BLACK); e(.48,.0,.04,.04,WHITE);
             break;
         // Ladybug
         case 55:
@@ -388,7 +398,7 @@ static void art(int k, float x, float y, float s, float alpha, float t) {
             break;
         // Snake
         case 60:
-            for(int j=0;j<12;j++)e(-.72+j*.12,.25+.17*sin(j*.8),.15,.13,green); e(.65,.0,.25,.2,DARKGREEN); e(.73,-.06,.05,.05,BLACK); line(.85,.02,.99,.02,.035,RED);
+            for(int j=0;j<12;j++)e(-.72+j*.12,.25+.17*sin(j*.8-gait),.15,.13,green); e(.65,.0,.25,.2,DARKGREEN); e(.73,-.06,.05,.05,BLACK); line(.85,.02,.99,.02,.035,RED);
             break;
         // Monkey
         case 61:
@@ -408,27 +418,27 @@ static void art(int k, float x, float y, float s, float alpha, float t) {
             break;
         // Bus
         case 65:
-            line(-.68,0,.68,0,.58,yellow); for(int j=0;j<4;j++)e(-.48+j*.32,-.1,.13,.13,SKYBLUE); e(-.48,.33,.18,.18,BLACK); e(.48,.33,.18,.18,BLACK);
+            line(-.68,0,.68,0,.58,yellow); for(int j=0;j<4;j++)e(-.48+j*.32,-.1,.13,.13,SKYBLUE); wheel(-.48,.33,.18); wheel(.48,.33,.18);
             break;
         // Tram
         case 66:
-            line(-.7,0,.7,0,.52,RED); for(int j=0;j<4;j++)e(-.51+j*.34,-.1,.14,.13,SKYBLUE); line(-.15,-.27,.22,-.68,.05,GRAY); line(.22,-.68,.5,-.68,.05,GRAY); e(-.48,.3,.13,.13,BLACK); e(.48,.3,.13,.13,BLACK);
+            line(-.7,0,.7,0,.52,RED); for(int j=0;j<4;j++)e(-.51+j*.34,-.1,.14,.13,SKYBLUE); line(-.15,-.27,.22,-.68,.05,GRAY); line(.22,-.68,.5,-.68,.05,GRAY); wheel(-.48,.3,.13); wheel(.48,.3,.13);
             break;
         // Bicycle
         case 67:
-            for(int j=-1;j<=1;j+=2){e(j*.55,.28,.29,.29,BLACK); e(j*.55,.28,.22,.22,LIGHTGRAY);} line(-.55,.28,-.12,-.18,.07,RED); line(-.12,-.18,.12,.28,.07,RED); line(.12,.28,-.55,.28,.07,RED); line(.12,.28,.42,-.22,.07,RED); line(.42,-.22,.55,.28,.07,GRAY); line(.3,-.28,.58,-.28,.06,GRAY); line(-.27,-.23,.02,-.23,.08,BLACK);
+            for(int j=-1;j<=1;j+=2){wheel(j*.55,.28,.29);} line(-.55,.28,-.12,-.18,.07,RED); line(-.12,-.18,.12,.28,.07,RED); line(.12,.28,-.55,.28,.07,RED); line(.12,.28,.42,-.22,.07,RED); line(.42,-.22,.55,.28,.07,GRAY); line(.3,-.28,.58,-.28,.06,GRAY); line(-.27,-.23,.02,-.23,.08,BLACK);
             break;
         // Motorcycle
         case 68:
-            e(-.55,.28,.27,.27,BLACK); e(.55,.28,.27,.27,BLACK); e(-.55,.28,.12,.12,GRAY); e(.55,.28,.12,.12,GRAY); e(0,.06,.48,.22,RED); line(.32,.03,.48,-.37,.09,GRAY); line(.35,-.37,.62,-.37,.07,BLACK); line(-.43,-.18,.0,-.18,.12,BLACK);
+            wheel(-.55,.28,.27); wheel(.55,.28,.27); e(0,.06,.48,.22,RED); line(.32,.03,.48,-.37,.09,GRAY); line(.35,-.37,.62,-.37,.07,BLACK); line(-.43,-.18,.0,-.18,.12,BLACK);
             break;
         // Combine
         case 69:
-            e(-.36,.3,.29,.29,BLACK); e(.4,.33,.2,.2,BLACK); line(-.55,.02,.5,.02,.38,yellow); line(.1,-.18,.1,-.48,.36,green); e(.1,-.33,.13,.12,SKYBLUE); line(.4,.14,.83,.33,.14,GRAY); e(.82,.33,.19,.19,orange);
+            wheel(-.36,.3,.29); wheel(.4,.33,.2); line(-.55,.02,.5,.02,.38,yellow); line(.1,-.18,.1,-.48,.36,green); e(.1,-.33,.13,.12,SKYBLUE); line(.4,.14,.83,.33,.14,GRAY); e(.82,.33,.19,.19,orange);
             break;
         // Helicopter
         case 70:
-            e(0,0,.55,.29,orange); e(.28,-.04,.24,.18,SKYBLUE); line(-.45,0,-.91,-.15,.1,orange); line(-.9,-.35,-.9,.05,.07,GRAY); line(0,-.2,0,-.42,.07,GRAY); line(-.8,-.42,.8,-.42,.055,GRAY); line(-.35,.28,.4,.28,.06,GRAY);
+            e(0,0,.55,.29,orange); e(.28,-.04,.24,.18,SKYBLUE); line(-.45,0,-.91,-.15,.1,orange); line(-.9,-.35,-.9,.05,.07,GRAY); line(0,-.2,0,-.42,.07,GRAY); line(-.8*std::cos(gait*3),-.42,.8*std::cos(gait*3),-.42,.055,GRAY); line(-.35,.28,.4,.28,.06,GRAY);
             break;
         // Airplane
         case 71:
@@ -1477,7 +1487,22 @@ int main() {
             float a=std::min({1.f, o.age/.3f, (o.life-o.age)/.35f});
             float scale=std::min(w, h)*o.size*(.55f+.45f*std::min(1.f, o.age/.3f));
             Vector2 p=motionPosition(o,land);
-            art(o.kind, p.x*w, p.y*h, scale, a, clock+o.phase);
+            Obj future=o;
+            future.motionAge+=.025f;
+            float dx=motionPosition(future,land).x-p.x;
+            float facing=dx<0?-1.f:1.f;
+            // These sprites are drawn facing left; symmetric/front-facing art stays fixed.
+            switch(o.kind) {
+                case 8: case 27: facing=-facing; break;
+                case 7: case 20: case 22: case 25: case 29: case 35:
+                case 36: case 37: case 38: case 39: case 40: case 41:
+                case 42: case 43: case 44: case 45: case 50: case 51:
+                case 52: case 53: case 54: case 56: case 59: case 60:
+                case 63: case 64: case 67: case 68: case 69: case 70: case 71: break;
+                default: facing=1.f; break;
+            }
+            art(o.kind, p.x*w, p.y*h, scale, a, clock+o.phase,
+                facing,o.motionAge*o.speed*9.f);
         }
         // Three fixed, centered rows of rounded keycaps.
         if (GetTime()<helpUntil) {
