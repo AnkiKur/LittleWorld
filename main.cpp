@@ -1383,6 +1383,7 @@ int main() {
     std::vector<Obj> objects;
     Landscape land;
     float esc=0, clock=0, lastSound=-1, lastCall=-1;
+    double helpUntil=0;
     while (!WindowShouldClose()) {
 
         // Frame timing and screen dimensions
@@ -1400,6 +1401,7 @@ int main() {
         // Keyboard events and object creation
         for (int key=GetKeyPressed();key!=0;key=GetKeyPressed()) {
             if (key==KEY_ESCAPE)continue;
+            if (key==KEY_F1) { helpUntil=GetTime()+5.0; continue; }
             if (key==KEY_DELETE) {
                 land.change(LandscapeType::Empty);
                 objects.clear();
@@ -1476,6 +1478,58 @@ int main() {
             float scale=std::min(w, h)*o.size*(.55f+.45f*std::min(1.f, o.age/.3f));
             Vector2 p=motionPosition(o,land);
             art(o.kind, p.x*w, p.y*h, scale, a, clock+o.phase);
+        }
+        // Three fixed, centered rows of rounded keycaps.
+        if (GetTime()<helpUntil) {
+            struct HelpItem { const char* key; const char* description; };
+            const HelpItem items[]={
+                {"Space","New landscape"}, {"Enter","Time of day"},
+                {"Shift","Season"}, {"Tab","Weather"},
+                {"Alt","Clear weather"}, {"Ctrl","Clear landscape"},
+                {"Backspace","Clear objects"}, {"Delete","Clear all"},
+                {"Other button","Spawn objects"}, {"F1","Help"},
+                {"Esc","Hold 5 seconds to exit"}
+            };
+            constexpr int starts[]={0,4,8,11};
+            int font=std::clamp(h/32,12,36);
+            int pad,gap,separator,lineHeight,rowWidth[3],widths[11];
+            for (;;) {
+                pad=std::max(2,font/4); gap=std::max(3,font/3);
+                separator=2*gap+2; lineHeight=font+2*pad+gap;
+                for(int r=0;r<3;r++) {
+                    rowWidth[r]=0;
+                    for(int i=starts[r];i<starts[r+1];i++) {
+                        widths[i]=MeasureText(items[i].key,font)+2*pad+gap+
+                                  MeasureText(items[i].description,font);
+                        rowWidth[r]+=widths[i]+(i>starts[r]?separator:0);
+                    }
+                }
+                if(font<=1 || (std::max({rowWidth[0],rowWidth[1],rowWidth[2]})<=w-24 &&
+                               3*lineHeight+2*gap+5<=h)) break;
+                --font;
+            }
+            const Color keyColor={142,218,255,255};
+            const Color keyFill={36,59,80,255};
+            const Color separatorColor={229,182,92,255};
+            const int top=h-5-3*lineHeight-2*gap;
+            DrawRectangle(0,top,w,h-5-top,Fade(BLACK,.92f));
+            for(int r=0;r<3;r++) {
+                int x=(w-rowWidth[r])/2;
+                int y=top+gap+r*lineHeight;
+                for(int i=starts[r];i<starts[r+1];i++) {
+                    if(i>starts[r]) {
+                        DrawRectangle(x+gap,y+pad,2,font,separatorColor);
+                        x+=separator;
+                    }
+                    int kw=MeasureText(items[i].key,font)+2*pad;
+                    int kh=font+2*pad;
+                    DrawRectangleRounded({float(x),float(y),float(kw),float(kh)},.35f,8,keyColor);
+                    DrawRectangleRounded({float(x+1),float(y+1),float(kw-2),float(kh-2)},.35f,8,keyFill);
+                    DrawText(items[i].key,x+pad,y+pad,font,keyColor);
+                    DrawText(items[i].description,x+kw+gap,y+pad,font,WHITE);
+                    x+=widths[i];
+                }
+            }
         }
         if (esc>0)DrawRectangle(0, h-5, w*esc/5, 5, GRAY);
         EndDrawing();
