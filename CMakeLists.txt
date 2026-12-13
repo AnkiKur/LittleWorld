@@ -22,7 +22,10 @@ add_executable(LittleWorld main.cpp keyboard_guard.cpp
  src/render/scene.cpp
  src/render/transition.cpp
  src/audio/engine.cpp
- src/audio/sounds.cpp)
+ src/audio/sounds.cpp
+ src/audio/music.cpp
+ src/audio/ambience.cpp
+ src/audio/world_audio.cpp)
 target_include_directories(LittleWorld PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_link_libraries(LittleWorld PRIVATE raylib)
 if(APPLE)
