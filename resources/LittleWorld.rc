@@ -1,0 +1,33 @@
+#include <winver.h>
+
+1 ICON "LittleWorld.ico"
+
+1 VERSIONINFO
+ FILEVERSION 1,0,0,0
+ PRODUCTVERSION 1,0,0,0
+ FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
+ FILEFLAGS 0
+ FILEOS VOS_NT_WINDOWS32
+ FILETYPE VFT_APP
+ FILESUBTYPE 0
+BEGIN
+ BLOCK "StringFileInfo"
+ BEGIN
+  BLOCK "040904B0"
+  BEGIN
+   VALUE "CompanyName", "AnkiKur"
+   VALUE "FileDescription", "Interactive world for children"
+   VALUE "FileVersion", "1.0.0.0"
+   VALUE "InternalName", "LittleWorld"
+   VALUE "OriginalFilename", "LittleWorld.exe"
+   VALUE "ProductName", "LittleWorld"
+   VALUE "ProductVersion", "1.0.0"
+   VALUE "LegalCopyright", "Copyright (C) 2026 AnkiKur"
+   VALUE "Comments", "Created by AnkiKur with ChatGPT as AI Development Assistant"
+  END
+ END
+ BLOCK "VarFileInfo"
+ BEGIN
+  VALUE "Translation", 0x0409, 1200
+ END
+END
