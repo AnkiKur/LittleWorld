@@ -31,6 +31,25 @@
 #include "system/diagnostics.h"
 #include "system/controls.h"
 
+namespace {
+void drawCredits() {
+    const int w=GetScreenWidth(), h=GetScreenHeight();
+    const char* lines[]={"LittleWorld", "AnkiKur", "Creator & Project Director",
+        "Concept / Game Design / Testing", "ChatGPT", "AI Development Assistant",
+        "Software Architecture / Programming / Algorithms", "2026"};
+    const int sizes[]={56,36,23,19,36,23,19,18};
+    const int offsets[]={0,90,132,161,218,260,289,350};
+    float scale=std::min(w/960.f,h/540.f);
+    for(int i=0;i<8;++i) {
+        int font=std::max(1,int(sizes[i]*scale));
+        while(font>1 && MeasureText(lines[i],font)>w-16) --font;
+        int y=int((h-368*scale)/2+offsets[i]*scale);
+        DrawText(lines[i],(w-MeasureText(lines[i],font))/2,y,font,
+                 i==0||i==1||i==4?WHITE:LIGHTGRAY);
+    }
+}
+}
+
 int Application::run() {
 
     // Window and fullscreen setup
@@ -68,6 +87,7 @@ int Application::run() {
     float clock=0, lastSound=-1, lastCall=-1;
     Controls controls;
     SceneTransition sceneTransition;
+    bool showCredits=false;
     while (!WindowShouldClose()) {
 
         // Frame timing and screen dimensions
@@ -80,6 +100,7 @@ int Application::run() {
             BeginDrawing();
             ClearBackground(BLACK);
             EndDrawing();
+            showCredits=true;
             break;
         }
 
@@ -117,14 +138,27 @@ int Application::run() {
         EndDrawing();
     }
 
-    keyboardGuard.release();
-
     // Release audio resources
     if (audio) {
         mixer.stop();
         CloseAudioDevice();
     }
     sceneTransition.release();
+    if(showCredits && !WindowShouldClose()) {
+        SetTargetFPS(60);
+        BeginDrawing();
+        ClearBackground(BLACK);
+        drawCredits();
+        EndDrawing();
+        const double start=GetTime();
+        while(!WindowShouldClose() && GetTime()-start<2.0) {
+            BeginDrawing();
+            ClearBackground(BLACK);
+            drawCredits();
+            EndDrawing();
+        }
+    }
+    keyboardGuard.release();
     CloseWindow();
     return 0;
 }
