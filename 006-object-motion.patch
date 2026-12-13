@@ -1,0 +1,132 @@
+diff --git a/main.cpp b/main.cpp
+index 955a959..296a3c7 100644
+--- a/main.cpp
++++ b/main.cpp
+@@ -9,6 +9,9 @@
+ struct Obj {
+     int kind;
+     float x, y, size, age, life, phase;
++    float motionAge=0;
++    float direction=1;
++    float speed=1;
+ };
+ static float R(float a, float b) {
+     return a+(b-a)*GetRandomValue(0, 10000)/10000.f;
+@@ -722,12 +725,77 @@ static Vector2 spawnPosition(int k,const Landscape& l) {
+     return {R(.13f,.87f),R(.77f,.87f)};
+ }
+ 
++// Motion profiles are independent of artwork and compatibility weights.
++enum class Motion { Walk, Hop, Crawl, Fly, Flutter, Swim, Float, Drive, Drift, Rise, Still };
++static Motion motionFor(int k) {
++    const auto& d=catalog[k];
++    if(k==23) return Motion::Rise;
++    if(d.zone==SZ::Space) return Motion::Drift;
++    if(d.zone==SZ::Air) return d.category==OC::Insect?Motion::Flutter:Motion::Fly;
++    if(d.zone==SZ::Water) return Motion::Swim;
++    if(d.zone==SZ::Surface) return Motion::Float;
++    if(d.category==OC::Vehicle) return Motion::Drive;
++    if(k==1 || k==24 || k==27 || k==56) return Motion::Hop;
++    if(k==47 || k==52 || k==53 || k==55 || k==58 || k==59 || k==60) return Motion::Crawl;
++    if(d.category==OC::Animal) return Motion::Walk;
++    return Motion::Still;
++}
++
++// Reflect a continuous path at its limits, without teleporting at edges.
++static float reflectPath(float v,float lo,float hi) {
++    float span=hi-lo;
++    float q=std::fmod(v-lo,2*span);
++    if(q<0) q+=2*span;
++    return lo+(q<=span?q:2*span-q);
++}
++static Vector2 motionPosition(const Obj& o,const Landscape& l) {
++    const float t=o.motionAge, v=o.speed*o.direction;
++    float x=o.x,y=o.y;
++    const auto m=motionFor(o.kind);
++    const auto zone=catalog[o.kind].zone;
++    switch(m) {
++        case Motion::Walk: x+=v*.035f*t; y-=.008f*std::abs(std::sin(t*8)); break;
++        case Motion::Hop: x+=v*.045f*t; y-=.045f*std::abs(std::sin(t*4)); break;
++        case Motion::Crawl: x+=v*.015f*t; break;
++        case Motion::Fly: x+=v*.085f*t; y+=.035f*std::sin(t*2); break;
++        case Motion::Flutter: x+=v*.045f*t+.025f*std::sin(t*5); y+=.045f*std::sin(t*4); break;
++        case Motion::Swim: x+=v*.045f*t; y+=.015f*std::sin(t*3); break;
++        case Motion::Float: x+=v*.025f*t; y+=.006f*std::sin(t*3); break;
++        case Motion::Drive: x+=v*.075f*t; break;
++        case Motion::Drift: x+=v*.025f*t; y+=.035f*std::sin(t*.7f); break;
++        case Motion::Rise: y-=.075f*o.speed*t; break;
++        case Motion::Still: y-=.006f*std::abs(std::sin(t*2)); break;
++    }
++    if(l.type==LandscapeType::Empty || zone==SZ::Space) {
++        return {reflectPath(x,.10f,.90f),m==Motion::Rise?std::max(.10f,y):reflectPath(y,.15f,.90f)};
++    }
++    if(zone==SZ::Air) return {reflectPath(x,.13f,.87f),reflectPath(y,.19f,.50f)};
++    if(l.type==LandscapeType::River && (zone==SZ::Water || zone==SZ::Surface)) {
++        y=reflectPath(o.y+v*.025f*t,.69f,.88f);
++        float i=(y-.52f)/.03f;
++        return {.5f+.13f*std::sin(i*.36f+l.a[0]),y};
++    }
++    if(l.type==LandscapeType::Swamp && (zone==SZ::Water || zone==SZ::Surface))
++        return {reflectPath(x,.32f,.68f),reflectPath(y,.73f,.84f)};
++    if(l.type==LandscapeType::Coast && (zone==SZ::Water || zone==SZ::Surface))
++        return {reflectPath(x,.13f,.87f),reflectPath(y,.58f,.69f)};
++    if(l.type==LandscapeType::Village && zone==SZ::Road) {
++        y=reflectPath(o.y+v*.035f*t,.72f,.89f);
++        return {.50f+(o.x-.50f)*(y-.64f)/.24f,y};
++    }
++    if(l.type==LandscapeType::River || l.type==LandscapeType::Swamp) {
++        x=o.x<.5f?reflectPath(x,.10f,.18f):reflectPath(x,.82f,.90f);
++        return {x,y};
++    }
++    return {reflectPath(x,.13f,.87f),std::max(.55f,std::min(y,.90f))};
++}
++
+ // Fade objects that no longer belong to the scene; do not resurrect them.
+ static void reconcileObjects(std::vector<Obj>& objects,const Landscape& l,bool moved) {
+     for(auto& o:objects) {
+         if(objectWeight(o.kind,l)==0) o.life=std::min(o.life,o.age+.35f);
+         else if(moved && l.type!=LandscapeType::Empty) {
+-            Vector2 p=spawnPosition(o.kind,l); o.x=p.x; o.y=p.y;
++            Vector2 p=spawnPosition(o.kind,l); o.x=p.x; o.y=p.y; o.motionAge=0;
+         }
+     }
+ }
+@@ -1034,6 +1102,9 @@ int main() {
+                 continue;
+             }
+             if (key==KEY_LEFT_CONTROL||key==KEY_RIGHT_CONTROL) {
++                for(auto& o:objects) {
++                    Vector2 p=motionPosition(o,land); o.x=p.x; o.y=p.y; o.motionAge=0;
++                }
+                 land.change(LandscapeType::Empty);
+                 continue;
+             }
+@@ -1041,7 +1112,8 @@ int main() {
+             if(k<0) continue;
+             Vector2 p=spawnPosition(k,land);
+             if (objects.size()>=100)objects.erase(objects.begin());
+-            objects.push_back({k, p.x, p.y, R(.055, .105), 0, R(12, 24), R(0, 6.28)});
++            objects.push_back({k, p.x, p.y, R(.055, .105), 0, R(12, 24), R(0, 6.28),
++                0, GetRandomValue(0,1)?1.f:-1.f, R(.75f,1.25f)});
+             if (audio&&clock-lastSound>.09f) {
+                 PlaySound(sounds[k]);
+                 lastSound=clock;
+@@ -1049,7 +1121,7 @@ int main() {
+         }
+ 
+         // Object lifetime update
+-        for (auto &o:objects)o.age+=dt;
++        for (auto &o:objects) { o.age+=dt; o.motionAge+=dt; }
+         objects.erase(std::remove_if(objects.begin(), objects.end(), [](const Obj&o) {
+             return o.age>=o.life;
+         }), objects.end());
+@@ -1061,7 +1133,8 @@ int main() {
+         for (const auto&o:objects) {
+             float a=std::min({1.f, o.age/.3f, (o.life-o.age)/.35f});
+             float scale=std::min(w, h)*o.size*(.55f+.45f*std::min(1.f, o.age/.3f));
+-            art(o.kind, o.x*w, o.y*h+sin(clock*2+o.phase)*scale*.09f, scale, a, clock+o.phase);
++            Vector2 p=motionPosition(o,land);
++            art(o.kind, p.x*w, p.y*h, scale, a, clock+o.phase);
+         }
+         if (esc>0)DrawRectangle(0, h-5, w*esc/5, 5, GRAY);
+         EndDrawing();

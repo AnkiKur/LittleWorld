@@ -1787,9 +1787,14 @@ int main() {
     SetConfigFlags(FLAG_VSYNC_HINT|FLAG_WINDOW_RESIZABLE);
     InitWindow(960, 540, "LittleWorld");
     SetExitKey(KEY_NULL);
+#ifdef __APPLE__
+    // Avoid exclusive display-mode changes on macOS.
+    ToggleBorderlessWindowed();
+#else
     int mon=GetCurrentMonitor();
     SetWindowSize(GetMonitorWidth(mon), GetMonitorHeight(mon));
     ToggleFullscreen();
+#endif
     SetTargetFPS(60);
     HideCursor();
     KeyboardGuard keyboardGuard(GetWindowHandle());

@@ -1,0 +1,178 @@
+diff --git a/main.cpp b/main.cpp
+index f22df05..8cf276a 100644
+--- a/main.cpp
++++ b/main.cpp
+@@ -1224,12 +1224,12 @@ static constexpr SoundProfile soundProfiles[]={
+     {SoundFamily::Chime, 378.f, 0.420f, 7.f, 0.f}, // Radish
+ };
+ static_assert(sizeof(soundProfiles)/sizeof(soundProfiles[0])==OBJECT_COUNT);
+-static std::vector<float> objectClip(int k,int rate,bool periodic) {
++static std::vector<float> objectClip(int k,int rate,bool periodic,int variant) {
+     const auto& p=soundProfiles[k];
+-    const float duration=p.duration*(periodic?.85f:1.f);
++    const float duration=p.duration*(periodic?.85f:1.f)*(variant?1.08f:.96f);
+     std::vector<float> pcm(static_cast<size_t>(rate*duration));
+     constexpr float tau=6.283185307f;
+-    unsigned rng=1234567u+static_cast<unsigned>(k)*7919u+(periodic?17u:0u);
++    unsigned rng=1234567u+static_cast<unsigned>(k)*7919u+(periodic?17u:0u)+static_cast<unsigned>(variant)*104729u;
+     float phase=0, low=0;
+     for(size_t i=0;i<pcm.size();++i) {
+         float t=static_cast<float>(i)/rate,u=static_cast<float>(i)/pcm.size();
+@@ -1241,7 +1241,25 @@ static std::vector<float> objectClip(int k,int rate,bool periodic) {
+         if(p.family==SoundFamily::Bird || p.family==SoundFamily::Water) sweep=.8f+.5f*u+.18f*wobble;
+         if(p.family==SoundFamily::Call || p.family==SoundFamily::Growl) sweep=1.15f-.4f*u+.08f*wobble;
+         if(p.family==SoundFamily::Motor) sweep=.75f+.45f*u;
+-        phase+=tau*p.hz*sweep/rate;
++        // Distinct call contours, rather than a single oscillator sweep for every animal.
++        float pulse=1.f;
++        auto syllable=[&](float start,float length) {
++            float q=(u-start)/length;
++            return q>0 && q<1 ? std::sin(3.14159265f*q) : 0.f;
++        };
++        switch(k) {
++            case 2: sweep=.85f+.55f*std::sin(3.14159265f*u); break; // meow
++            case 3: pulse=syllable(0,.43f)+syllable(.52f,.45f); sweep=1.3f-.55f*u; break;
++            case 6: sweep=.92f+.12f*std::sin(tau*u); break;
++            case 7: case 24: pulse=syllable(0,.42f)+syllable(.50f,.48f); break;
++            case 28: pulse=syllable(0,.38f)+syllable(.48f,.50f); sweep=.96f-.12f*u; break;
++            case 30: sweep=.75f+.65f*std::sin(3.14159265f*u); break;
++            case 37: pulse=syllable(0,.20f)+syllable(.23f,.23f)+syllable(.49f,.50f); break;
++            case 39: sweep=1.45f-.85f*u+.12f*wobble; break;
++            case 41: case 63: pulse=.25f+.75f*std::abs(std::sin(tau*2.5f*u)); break;
++            default: break;
++        }
++        phase+=tau*p.hz*sweep*(variant?1.045f:.975f)/rate;
+         float a=std::sin(phase), b=std::sin(2*phase), c=std::sin(3*phase), v=0;
+         switch(p.family) {
+             case SoundFamily::Growl: v=(.55f*a+.22f*b+.12f*c+.25f*low)*(.65f+.35f*wobble); break;
+@@ -1256,7 +1274,7 @@ static std::vector<float> objectClip(int k,int rate,bool periodic) {
+             case SoundFamily::Chime: v=(.65f*a+.25f*std::sin(phase*1.5f))*std::exp(-3.f*u); break;
+         }
+         float env=std::min(1.f,t/.018f)*std::min(1.f,(duration-t)/.065f);
+-        pcm[i]=v*env*(periodic?.13f:.30f);
++        pcm[i]=v*env*pulse*(periodic?.13f:.30f);
+     }
+     return pcm;
+ }
+@@ -1267,7 +1285,7 @@ public:
+     static constexpr int Rate=44100, Frames=2048, MaxVoices=24;
+     using Clip=std::vector<float>;
+ private:
+-    struct Voice { const Clip* clip=nullptr; size_t pos=0; float left=0,right=0; };
++    struct Voice { const Clip* clip=nullptr; double pos=0; float left=0,right=0, rate=1, filter=1, state=0; };
+     struct Bed { const Clip* clip=nullptr; size_t pos=0; float gain=0; double phase=0; };
+     // One slot per possible world clip, including rapid revisits.
+     struct Track { std::array<Bed,13> slots{}; const Clip* selected=nullptr; };
+@@ -1278,7 +1296,8 @@ private:
+     int delayIndexL=0,delayIndexR=0;
+     float wet=0,wetTarget=0,feedback=.25f,feedbackTarget=.25f;
+     static float coefficient(float hz) { return 1.f-std::exp(-6.2831853f*hz/Rate); }
+-    std::array<Clip,OBJECT_COUNT> clips{}, calls{};
++    std::array<std::array<Clip,2>,OBJECT_COUNT> clips{}, calls{};
++    unsigned variation=0;
+     std::array<Voice,MaxVoices> voices{};
+     std::array<Track,3> beds{};
+     std::array<float,LayerCount> gains{{.22f,.18f,.18f,.65f}};
+@@ -1331,7 +1350,12 @@ private:
+                 left+=v; right+=v;
+             }
+             for(auto& v:voices) if(v.clip) {
+-                float x=(*v.clip)[v.pos++]*gains[Objects];
++                size_t a=static_cast<size_t>(v.pos), b=std::min(a+1,v.clip->size()-1);
++                float u=static_cast<float>(v.pos-a);
++                float sample=(*v.clip)[a]+u*((*v.clip)[b]-(*v.clip)[a]);
++                v.pos+=v.rate;
++                v.state+=v.filter*(sample-v.state);
++                float x=v.state*gains[Objects];
+                 left+=x*v.left; right+=x*v.right;
+                 if(v.pos>=v.clip->size()) v={};
+             }
+@@ -1355,8 +1379,10 @@ public:
+         if(ready) return true;
+         if(!IsAudioDeviceReady()) return false;
+         for(int k=0;k<OBJECT_COUNT;k++) {
+-            clips[k]=objectClip(k,Rate,false);
+-            if(soundProfiles[k].repeat>0) calls[k]=objectClip(k,Rate,true);
++            for(int variant=0;variant<2;variant++) {
++                clips[k][variant]=objectClip(k,Rate,false,variant);
++                if(soundProfiles[k].repeat>0) calls[k][variant]=objectClip(k,Rate,true,variant);
++            }
+         }
+         SetAudioStreamBufferSizeDefault(Frames);
+         stream=LoadAudioStream(Rate,32,2);
+@@ -1392,15 +1418,20 @@ public:
+         wetTarget=std::clamp(amount,0.f,.25f);
+         feedbackTarget=std::clamp(decay,0.f,.65f);
+     }
+-    void play(int k,float x,bool periodic=false) {
++    void play(int k,float x,float depth,float speed,bool periodic=false) {
+         if(!ready || k<0 || k>=OBJECT_COUNT) return;
+-        const auto& clip=periodic?calls[k]:clips[k];
++        const unsigned variant=(variation++ ^ static_cast<unsigned>(k))&1u;
++        const auto& clip=periodic?calls[k][variant]:clips[k][variant];
+         if(clip.empty()) return;
+         if(periodic && std::count_if(voices.begin(),voices.end(),[](const Voice& v){return v.clip!=nullptr;})>=6) return;
+         auto it=std::find_if(voices.begin(),voices.end(),[](const Voice& v){return !v.clip;});
+         if(it==voices.end()) return;
+         float pan=std::clamp(x,0.f,1.f);
+-        *it={&clip,0,std::sqrt(1.f-pan),std::sqrt(pan)};
++        depth=std::clamp(depth,0.f,1.f);
++        float gain=.48f+.52f*depth;
++        float rate=soundProfiles[k].family==SoundFamily::Motor?std::clamp(speed,.75f,1.25f):1.f;
++        *it={&clip,0,gain*std::sqrt(1.f-pan),gain*std::sqrt(pan),rate,
++             coefficient(2500.f+15500.f*depth),0};
+     }
+     void update() {
+         if(!ready) return;
+@@ -1604,6 +1635,23 @@ static float perspective(const Landscape& l,SpawnZone zone,float y) {
+     return .72f+.55f*std::clamp((y-.52f)/.38f,0.f,1.f);
+ }
+ 
++// Match acoustic distance to the same depth mapping used by rendering.
++static float acousticDepth(const Landscape& l,int k,float y) {
++    if(l.type==LandscapeType::Empty || l.type==LandscapeType::Space) return 1.f;
++    auto zone=catalog[k].zone;
++    float scale=perspective(l,zone,y);
++    return std::clamp(zone==SZ::Air?(scale-.85f)/.25f:(scale-.72f)/.55f,0.f,1.f);
++}
++static float callInterval(int k,const Landscape& l) {
++    float base=soundProfiles[k].repeat;
++    if(l.type==LandscapeType::Empty || l.type==LandscapeType::Space) return base;
++    bool night=l.daytime==Daytime::Night;
++    if(k==28 || k==30 || k==24) return base*(night?.60f:1.35f);
++    if(catalog[k].category==OC::Insect || soundProfiles[k].family==SoundFamily::Bird)
++        return base*(night?2.8f:l.daytime==Daytime::Morning?.75f:1.f);
++    return base;
++}
++
+ // Soft contact shadows and stylized water reflections, not collision geometry.
+ static void contactEffect(const Landscape& l,SpawnZone zone,Vector2 p,float scale,float alpha,int w,int h,float t) {
+     if(l.type==LandscapeType::Empty || l.type==LandscapeType::Space || zone==SZ::Space || zone==SZ::Air || zone==SZ::Water) return;
+@@ -1718,9 +1766,9 @@ int main() {
+             if (objects.size()>=100)objects.erase(objects.begin());
+             objects.push_back({k, p.x, p.y, R(.055, .105), 0, R(12, 24), R(0, 6.28),
+                 0, GetRandomValue(0,1)?1.f:-1.f, R(.75f,1.25f)});
+-            objects.back().nextCall=soundProfiles[k].repeat*R(.8f,1.4f);
++            objects.back().nextCall=callInterval(k,land)*R(.8f,1.4f);
+             if (audio&&clock-lastSound>.09f) {
+-                mixer.play(k,p.x);
++                mixer.play(k,p.x,acousticDepth(land,k,p.y),objects.back().speed);
+                 lastSound=clock;
+             }
+         }
+@@ -1728,12 +1776,13 @@ int main() {
+         worldAudio.update(mixer,land);
+         // Sparse autonomous calls, using the current position rather than spawn position.
+         for(auto& o:objects) {
+-            const float interval=soundProfiles[o.kind].repeat;
++            const float interval=callInterval(o.kind,land);
+             if(interval<=0 || o.age>=o.life-.35f || o.age<o.nextCall) continue;
+             o.nextCall=o.age+interval*R(.8f,1.5f);
+             if(audio && clock-lastCall>.65f && clock-lastSound>.25f &&
+                 objectWeight(o.kind,land)>0) {
+-                mixer.play(o.kind,motionPosition(o,land).x,true);
++                Vector2 p=motionPosition(o,land);
++                mixer.play(o.kind,p.x,acousticDepth(land,o.kind,p.y),o.speed,true);
+                 lastCall=clock;
+             }
+         }

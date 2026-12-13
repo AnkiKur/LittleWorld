@@ -1,0 +1,110 @@
+diff --git a/main.cpp b/main.cpp
+index 9aba233..92b4f54 100644
+--- a/main.cpp
++++ b/main.cpp
+@@ -719,7 +719,10 @@ static bool openGround(LandscapeType type) {
+ }
+ constexpr float OpenGroundHorizon=.48f, OpenGroundNear=.91f, OpenGroundFar=.56f;
+ constexpr float SeaHorizon=.30f, BeachHorizon=.64f;
+-constexpr float LakeX=.50f, LakeY=.70f, LakeRX=.38f, LakeRY=.17f;
++constexpr float LakeX=.50f, LakeY=.66f, LakeRX=.38f, LakeRY=.17f;
++constexpr float LakeGround=.48f, LakeWaterFar=.55f, LakeWaterNear=.77f;
++constexpr float LakeBankFar=.53f, LakeBankNear=.89f, LakeFront=.86f;
++constexpr int StatusHeight=5;
+ static float lakeEdge(float y) {
+     float q=(y-LakeY)/LakeRY;
+     return LakeRX*std::sqrt(std::max(0.f,1.f-q*q));
+@@ -758,12 +761,12 @@ static Vector2 spawnPosition(int k,const Landscape& l) {
+     }
+     if(l.type==LandscapeType::Swamp) {
+         if(zone==SZ::Water || zone==SZ::Surface) {
+-            float y=R(.59f,.81f), edge=lakeEdge(y)*.75f;
++            float y=R(LakeWaterFar,LakeWaterNear), edge=lakeEdge(y)*.75f;
+             return {R(LakeX-edge,LakeX+edge),y};
+         }
+         // Broad foreground shore, plus both side banks.
+-        if(GetRandomValue(0,2)!=0) return {R(.10f,.90f),R(.90f,.94f)};
+-        return bankPosition(l,R(.06f,.94f),R(.57f,.89f),GetRandomValue(0,1)!=0);
++        if(GetRandomValue(0,2)!=0) return {R(.10f,.90f),R(LakeFront,LakeBankNear)};
++        return bankPosition(l,R(.06f,.94f),R(LakeBankFar,LakeFront),GetRandomValue(0,1)!=0);
+     }
+     if(l.type==LandscapeType::City) return {R(.13f,.87f),zone==SZ::Road?.87f:.79f};
+     if(l.type==LandscapeType::Village && zone==SZ::Road) return {R(.46f,.54f),.88f};
+@@ -824,7 +827,7 @@ static Vector2 motionPosition(const Obj& o,const Landscape& l) {
+     }
+     if(l.type==LandscapeType::Swamp && (zone==SZ::Water || zone==SZ::Surface))
+         {
+-        y=reflectPath(y,.59f,.81f);
++        y=reflectPath(y,LakeWaterFar,LakeWaterNear);
+         float edge=lakeEdge(y)*.75f;
+         return {reflectPath(x,LakeX-edge,LakeX+edge),y};
+     }
+@@ -836,9 +839,10 @@ static Vector2 motionPosition(const Obj& o,const Landscape& l) {
+         return {.50f+(o.x-.50f)*(y-.64f)/.24f,y};
+     }
+     if(l.type==LandscapeType::River || l.type==LandscapeType::Swamp) {
+-        if(l.type==LandscapeType::Swamp && o.y>=.90f)
+-            return {reflectPath(x,.10f,.90f),std::clamp(y,.89f,.94f)};
+-        y=std::clamp(y,l.type==LandscapeType::Swamp?.56f:.57f,.94f);
++        if(l.type==LandscapeType::Swamp && o.y>=LakeFront)
++            return {reflectPath(x,.10f,.90f),std::clamp(y,LakeFront,LakeBankNear)};
++        y=std::clamp(y,l.type==LandscapeType::Swamp?LakeBankFar:.57f,
++                     l.type==LandscapeType::Swamp?LakeBankNear:.94f);
+         return bankPosition(l,x,y,o.x<.5f?false:true);
+     }
+     if((openGround(l.type) || l.type==LandscapeType::Desert) && zone==SZ::Ground)
+@@ -962,16 +966,16 @@ static bool extendedBackground(const Landscape& l, int w, int h, float t) {
+             }
+             return true;
+         case LandscapeType::Swamp:
+-            rect(0,.55f,1,.45f,groundColor(l,C(143,161,100)));
++            rect(0,LakeGround,1,1-LakeGround,groundColor(l,C(143,161,100)));
+             ellipse(LakeX,LakeY,LakeRX,LakeRY,l.season==Season::Winter?C(188,219,231):C(105,158,148));
+             if (l.season!=Season::Winter) for(int i=0;i<12;i++) {
+-                float y=.59f+.22f*l.a[i+12]+.003f*sin(t+i);
++                float y=LakeWaterFar+(LakeWaterNear-LakeWaterFar)*l.a[i+12]+.003f*sin(t+i);
+                 float x=LakeX+lakeEdge(y)*.78f*(2*l.a[i]-1)+.006f*sin(t*.9f+i);
+                 ellipse(x,y,.026f,.012f,C(71,133,76));
+                 if(i%3==0) ellipse(x,y-.01f,.009f,.012f,PINK);
+             }
+             for(int i=0;i<12;i++) {
+-                float x=i/11.f, y=.92f+.06f*l.a[i], a=x+.009f*windSway(l,t,x);
++                float x=i/11.f, y=.88f+.07f*l.a[i], a=x+.009f*windSway(l,t,x);
+                 line(x,y,a,y-.12f,.004f,DARKGREEN);
+                 ellipse(a,y-.13f,.006f,.025f,BROWN);
+             }
+@@ -1714,6 +1718,7 @@ int main() {
+         std::stable_sort(order.begin(),order.begin()+count,[](const RenderItem& a,const RenderItem& b) {
+             return a.position.y<b.position.y;
+         });
++        if(land.type==LandscapeType::Swamp) BeginScissorMode(0,0,w,std::max(0,h-StatusHeight));
+         for(size_t i=0;i<count;i++) {
+             const auto& o=*order[i].object;
+             float a=std::min({1.f, o.age/.3f, (o.life-o.age)/.35f});
+@@ -1721,6 +1726,9 @@ int main() {
+             Vector2 p=order[i].position;
+             const auto zone=catalog[o.kind].zone;
+             scale*=perspective(land,zone,p.y);
++            // Reserve room for the sprite and its contact shadow above the status strip.
++            if(land.type==LandscapeType::Swamp && zone!=SZ::Air && zone!=SZ::Space)
++                scale=std::min(scale,std::max(1.f,(h-StatusHeight-p.y*h)/1.1f));
+             contactEffect(land,zone,p,scale,a,w,h,clock);
+             Obj future=o;
+             future.motionAge+=.025f;
+@@ -1739,6 +1747,7 @@ int main() {
+             art(o.kind, p.x*w, p.y*h, scale, a, clock+o.phase,
+                 facing,o.motionAge*o.speed*9.f);
+         }
++        if(land.type==LandscapeType::Swamp) EndScissorMode();
+         // Three fixed, centered rows of rounded keycaps.
+         if (GetTime()<helpUntil) {
+             struct HelpItem { const char* key; const char* description; };
+@@ -1791,7 +1800,7 @@ int main() {
+                 }
+             }
+         }
+-        if (esc>0)DrawRectangle(0, h-5, w*esc/5, 5, GRAY);
++        if (esc>0)DrawRectangle(0, h-StatusHeight, w*esc/5, StatusHeight, GRAY);
+         EndDrawing();
+     }
+ 

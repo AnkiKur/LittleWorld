@@ -1,0 +1,89 @@
+diff --git a/main.cpp b/main.cpp
+index 1bf7fb5..ca13c37 100644
+--- a/main.cpp
++++ b/main.cpp
+@@ -1406,6 +1406,16 @@ public:
+         return n;
+     }
+     int blocksLastUpdate=0;
++    struct BlockTiming { double time=0, ms=0; };
++    std::array<BlockTiming,256> blockTimings{};
++    size_t blockCursor=0;
++    void blockStats(double now,double& mean,double& peak,int& count) const {
++        mean=peak=0; count=0;
++        for(const auto& b:blockTimings) if(b.time>0 && now-b.time<=4.0) {
++            mean+=b.ms; peak=std::max(peak,b.ms); ++count;
++        }
++        if(count) mean/=count;
++    }
+     bool available() const { return ready; }
+     void setGain(Layer layer,float gain) { targets[layer]=std::clamp(gain,0.f,1.f); }
+     // Future ambience/music clips must remain alive and immutable until stop().
+@@ -1453,7 +1463,11 @@ public:
+         if(!ready) return;
+         // Raylib uses two sub-buffers. Bound work even after a stalled frame.
+         for(int i=0;i<2 && IsAudioStreamProcessed(stream);i++) {
++            const double begin=GetTime();
+             render(); UpdateAudioStream(stream,buffer.data(),Frames); ++blocksLastUpdate;
++            const double end=GetTime();
++            blockTimings[blockCursor]={end,(end-begin)*1000.0};
++            blockCursor=(blockCursor+1)%blockTimings.size();
+         }
+     }
+     void stop() {
+@@ -1704,7 +1718,7 @@ static void contactEffect(const Landscape& l,SpawnZone zone,Vector2 p,float scal
+ 
+ // Main-thread timings: GPU execution and presentation are not isolated here.
+ struct Diagnostics {
+-    bool visible=false;
++    bool visible=false, unlimited=false;
+     std::array<float,240> frames{};
+     size_t cursor=0,count=0;
+     double audio=0,background=0,objects=0,startup=0,started=0;
+@@ -1721,8 +1735,8 @@ struct Diagnostics {
+         int font=std::clamp(h/48,12,22), line=font+5;
+         int width=std::min(w-16,540), x=8,y=8;
+         int graph=std::min(65,h/10);
+-        int height=13*line+graph+16;
+-        while(height>h-16 && font>10) { --font; line=font+5; height=13*line+graph+16; }
++        int height=15*line+graph+16;
++        while(height>h-16 && font>10) { --font; line=font+5; height=15*line+graph+16; }
+         if(height>h-16) return;
+         DrawRectangle(x,y,width,height,Fade(BLACK,.90f));
+         BeginScissorMode(x,y,width,height);
+@@ -1730,6 +1744,7 @@ struct Diagnostics {
+         char buf[192];
+         auto text=[&](const char* v,Color c=RAYWHITE){DrawText(v,x,y,font,c); y+=line;};
+         text("LITTLEWORLD / DIAGNOSTICS [F2]",SKYBLUE);
++        text(unlimited?"F3: Uncapped (VSync off requested)":"F3: 60 FPS (VSync on requested)",SKYBLUE);
+         float sum=0,peak=0; for(size_t i=0;i<count;i++){sum+=frames[i]; peak=std::max(peak,frames[i]);}
+         float avg=count?sum/count:0;
+         std::snprintf(buf,sizeof(buf),"FPS %.1f | frame %.2f ms | max %.2f",avg>0?1000.f/avg:0,avg,peak); text(buf);
+@@ -1747,7 +1762,12 @@ struct Diagnostics {
+         std::snprintf(buf,sizeof(buf),"Objects: %zu / 100",objectCount); text(buf);
+         std::snprintf(buf,sizeof(buf),"Audio: %s | voices %d / %d",mixer.available()?"ON":"OFF",mixer.activeVoices(),AudioEngine::MaxVoices); text(buf);
+         std::snprintf(buf,sizeof(buf),"Beds: %d | blocks/frame: %d",mixer.activeBeds(),mixer.blocksLastUpdate); text(buf);
+-        std::snprintf(buf,sizeof(buf),"Audio CPU: %.3f ms",audio*1000); text(buf);
++        std::snprintf(buf,sizeof(buf),"Audio CPU/frame: %.3f ms",audio*1000); text(buf);
++        double blockMean,blockPeak; int blockCount;
++        mixer.blockStats(GetTime(),blockMean,blockPeak,blockCount);
++        if(blockCount) std::snprintf(buf,sizeof(buf),"Block avg/max: %.3f / %.3f ms (%d)",blockMean,blockPeak,blockCount);
++        else std::snprintf(buf,sizeof(buf),"Block avg/max: n/a (4s)");
++        text(buf);
+         std::snprintf(buf,sizeof(buf),"Background CPU: %.3f ms",background*1000); text(buf);
+         std::snprintf(buf,sizeof(buf),"Objects CPU: %.3f ms",objects*1000); text(buf);
+         std::snprintf(buf,sizeof(buf),"PCM allocation: %.1f MiB",(mixer.pcmBytes()+world.pcmBytes())/1048576.0); text(buf);
+@@ -1811,6 +1831,13 @@ int main() {
+         // Keyboard events and object creation
+         for (int key=GetKeyPressed();key!=0;key=GetKeyPressed()) {
+             if (key==KEY_ESCAPE)continue;
++            if (key==KEY_F3) {
++                diag.unlimited=!diag.unlimited;
++                if(diag.unlimited) { ClearWindowState(FLAG_VSYNC_HINT); SetTargetFPS(0); }
++                else { SetWindowState(FLAG_VSYNC_HINT); SetTargetFPS(60); }
++                diag.cursor=diag.count=0;
++                continue;
++            }
+             if (key==KEY_F2) { diag.visible=!diag.visible; continue; }
+             if (key==KEY_F1) { helpUntil=GetTime()+5.0; continue; }
+             if (key==KEY_DELETE) {

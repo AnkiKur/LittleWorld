@@ -12,6 +12,12 @@ FetchContent_Declare(raylib URL https://github.com/raysan5/raylib/archive/refs/t
 FetchContent_MakeAvailable(raylib)
 add_executable(LittleWorld main.cpp keyboard_guard.cpp)
 target_link_libraries(LittleWorld PRIVATE raylib)
+if(APPLE)
+ set_target_properties(LittleWorld PROPERTIES
+  MACOSX_BUNDLE TRUE
+  MACOSX_BUNDLE_BUNDLE_NAME "LittleWorld"
+  MACOSX_BUNDLE_GUI_IDENTIFIER "local.ankikur.littleworld")
+endif()
 if(WIN32)
  target_link_libraries(LittleWorld PRIVATE user32)
 endif()

@@ -1,0 +1,145 @@
+diff --git a/main.cpp b/main.cpp
+index 92b4f54..f22df05 100644
+--- a/main.cpp
++++ b/main.cpp
+@@ -1268,7 +1268,7 @@ public:
+     using Clip=std::vector<float>;
+ private:
+     struct Voice { const Clip* clip=nullptr; size_t pos=0; float left=0,right=0; };
+-    struct Bed { const Clip* clip=nullptr; size_t pos=0; float gain=0; };
++    struct Bed { const Clip* clip=nullptr; size_t pos=0; float gain=0; double phase=0; };
+     // One slot per possible world clip, including rapid revisits.
+     struct Track { std::array<Bed,13> slots{}; const Clip* selected=nullptr; };
+     std::array<float,3> filtered{}, cutoff{{1,1,1}}, cutoffTarget{{1,1,1}};
+@@ -1287,17 +1287,33 @@ private:
+     AudioStream stream{};
+     bool ready=false;
+     float limiter=1;
++    float tempo=.5f, tempoTarget=.5f;
++    std::array<float,3> arrangement{{1,1,1}}, arrangementTarget=arrangement;
+     static float bedSample(Bed& b) {
+         if(!b.clip || b.clip->empty()) return 0;
+         float v=(*b.clip)[b.pos];
+         b.pos=(b.pos+1)%b.clip->size();
+         return v*b.gain;
+     }
++    float musicSample(Bed& b) {
++        const auto& c=*b.clip;
++        size_t n=c.size()/3;
++        if(!n) return 0;
++        size_t a=static_cast<size_t>(b.phase), z=(a+1)%n;
++        float u=static_cast<float>(b.phase-a), v=0;
++        for(size_t j=0;j<3;j++)
++            v+=arrangement[j]*(c[j*n+a]+u*(c[j*n+z]-c[j*n+a]));
++        b.phase+=tempo;
++        if(b.phase>=n) b.phase-=n;
++        return v*b.gain;
++    }
+     void render() {
+         constexpr float fadeStep=1.f/(Rate*2.5f);
+         constexpr float gainStep=1.f/(Rate*.15f);
+         for(int i=0;i<Frames;i++) {
+             float left=0,right=0;
++            tempo+=(tempoTarget-tempo)*.00008f;
++            for(int j=0;j<3;j++) arrangement[j]+=(arrangementTarget[j]-arrangement[j])*.00008f;
+             for(int j=0;j<LayerCount;j++)
+                 gains[j]+=std::clamp(targets[j]-gains[j],-gainStep,gainStep);
+             for(int j=0;j<3;j++) {
+@@ -1306,7 +1322,7 @@ private:
+                 for(auto& bed:t.slots) if(bed.clip) {
+                     float target=bed.clip==t.selected?1.f:0.f;
+                     bed.gain+=std::clamp(target-bed.gain,-fadeStep,fadeStep);
+-                    v+=bedSample(bed);
++                    v+=j==Music?musicSample(bed):bedSample(bed);
+                     if(target==0 && bed.gain<=0) bed={};
+                 }
+                 cutoff[j]+=(cutoffTarget[j]-cutoff[j])*.00015f;
+@@ -1367,6 +1383,10 @@ public:
+         } else clip=nullptr;
+         t.selected=clip;
+     }
++    void setArrangement(float speed,float harmony,float melody,float detail) {
++        tempoTarget=.5f*std::clamp(speed,.6f,1.1f);
++        arrangementTarget={harmony,melody,detail};
++    }
+     void setAcoustics(float musicHz,float ambienceHz,float weatherHz,float amount,float decay) {
+         cutoffTarget={coefficient(musicHz),coefficient(ambienceHz),coefficient(weatherHz)};
+         wetTarget=std::clamp(amount,0.f,.25f);
+@@ -1396,6 +1416,7 @@ public:
+         delayL={}; delayR={}; filtered={}; delayIndexL=delayIndexR=0;
+         wet=wetTarget=0; feedback=feedbackTarget=.25f; limiter=1;
+         cutoff=cutoffTarget={1,1,1};
++        tempo=tempoTarget=.5f; arrangement=arrangementTarget={1,1,1};
+     }
+ };
+ 
+@@ -1404,6 +1425,7 @@ class WorldAudio {
+     using Clip=AudioEngine::Clip;
+     static constexpr int Rate=AudioEngine::Rate;
+     static constexpr float Tau=6.28318530718f;
++    static constexpr int MusicRate=Rate/2;
+     struct Profile { int root, tempo, timbre; float wind, water, birds, hum; };
+     static constexpr Profile profiles[13]={
+         {60,76,0,.25f,0,.65f,0}, {65,96,1,.22f,0,.7f,0},
+@@ -1419,9 +1441,9 @@ class WorldAudio {
+     static float noise(unsigned& s) { s=1664525u*s+1013904223u; return float(s>>8)/8388608.f-1.f; }
+     static float hz(int midi) { return 440.f*std::pow(2.f,(midi-69)/12.f); }
+     static void note(Clip& c,int start,float duration,int pitch,int timbre,float gain) {
+-        int n=static_cast<int>(duration*Rate); float f=hz(pitch);
++        int n=static_cast<int>(duration*MusicRate); float f=hz(pitch);
+         for(int i=0;i<n;i++) {
+-            float t=i/float(Rate),u=i/float(n),p=Tau*f*t;
++            float t=i/float(MusicRate),u=i/float(n),p=Tau*f*t;
+             float env=std::min(1.f,t/.035f)*std::min(1.f,(1-u)*8.f),v=0;
+             switch(timbre) {
+                 case 0:v=std::sin(p)+.13f*std::sin(2*p);break;
+@@ -1435,18 +1457,27 @@ class WorldAudio {
+         }
+     }
+     static Clip score(const Profile& p,int id) {
+-        float beat=60.f/p.tempo; Clip c(static_cast<size_t>(32*beat*Rate),0);
+-        const int roots[]={0,5,9,7,0,4,5,7};
+-        const int melody[]={0,4,7,9,7,4,2,7,4,9,12,7,2,4,7,2};
++        float beat=60.f/p.tempo;
++        size_t n=static_cast<size_t>(32*beat*MusicRate);
++        Clip harmony(n,0), melody(n,0), detail(n,0);
++        const int roots[3][8]={{0,5,9,7,0,4,5,7},{0,9,5,7,4,9,5,7},{0,5,0,7,9,4,5,7}};
++        const int motif[]={0,4,7,9,7,4,2,7,4,9,12,7,2,4,7,2};
++        const int* progression=roots[id%3];
+         for(int bar=0;bar<8;bar++) {
+-            int r=roots[bar],third=r==9||r==4?3:4;
+-            for(int interval:{0,third,7}) note(c,int(bar*4*beat*Rate),3.9f*beat,p.root+r+interval-12,3,.075f);
++            int r=progression[bar],third=r==9||r==4?3:4;
++            int chord[]={0,third,7};
++            for(int interval:chord) note(harmony,int(bar*4*beat*MusicRate),3.9f*beat,p.root+r+interval-12,3,.065f);
+             for(int j=0;j<4;j++) {
+-                if((j+bar+id)%5==0) continue;
+-                int m=melody[(bar*2+j+id)%16];
+-                note(c,int((bar*4+j)*beat*Rate),beat*.88f,p.root+m,p.timbre,.20f);
++                int m=chord[(bar+j+id)%3];
++                if(j%2==1) m=motif[(bar*2+j+id)%16];
++                if((j+bar+id)%5!=0)
++                    note(melody,int((bar*4+j)*beat*MusicRate),beat*.88f,p.root+r+m,p.timbre,.16f);
++                if(j%2==0)
++                    note(detail,int((bar*4+j+.5f)*beat*MusicRate),beat*.65f,p.root+r+chord[(j+bar)%3]+12,(p.timbre+2)%6,.075f);
+             }
+         }
++        Clip c; c.reserve(n*3);
++        for(const auto* stem:{&harmony,&melody,&detail}) c.insert(c.end(),stem->begin(),stem->end());
+         return c;
+     }
+     static Clip nature(const Profile& p,int id) {
+@@ -1494,6 +1525,13 @@ public:
+         const float seasonGain[]={1.f,1.f,.85f,.72f};
+         float d=air?dayGain[static_cast<int>(l.daytime)]:1.f;
+         float s=air?seasonGain[static_cast<int>(l.season)]:1.f;
++        const int day=air?static_cast<int>(l.daytime):1;
++        const int season=air?static_cast<int>(l.season):1;
++        const float speeds[]={.90f,1.f,.80f,.60f};
++        const float melodies[]={.85f,1.f,.65f,.24f};
++        const float details[]={.55f,1.f,.35f,.08f};
++        const float seasonalDetail[]={.85f,1.f,.55f,.30f};
++        mixer.setArrangement(speeds[day],1.f,melodies[day],details[day]*seasonalDetail[season]);
+         mixer.setGain(AudioEngine::Music,.22f*d*s*(w==2?.72f:w==4?.8f:1.f));
+         mixer.setGain(AudioEngine::Ambience,.18f*(.45f+.55f*d)*s);
+         mixer.setGain(AudioEngine::WeatherLayer,w==2?.24f:.12f);

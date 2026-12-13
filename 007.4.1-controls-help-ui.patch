@@ -1,0 +1,79 @@
+diff --git a/main.cpp b/main.cpp
+index 546f16a..607fd48 100644
+--- a/main.cpp
++++ b/main.cpp
+@@ -1479,21 +1479,61 @@ int main() {
+             Vector2 p=motionPosition(o,land);
+             art(o.kind, p.x*w, p.y*h, scale, a, clock+o.phase);
+         }
+-        // Temporary English controls in the bottom status area.
++        // Responsive English controls with keycaps and colored separators.
+         if (GetTime()<helpUntil) {
+-            const char* lines[]={
+-                "F1: Help | Space: New landscape | Enter: Time of day | Shift: Season | Tab: Weather",
+-                "Alt: Clear weather | Ctrl: Clear landscape | Backspace: Clear objects | Delete: Clear all",
+-                "Other keys: Spawn objects | Hold Esc for 5 seconds: Exit"
++            struct HelpItem { const char* key; const char* description; };
++            const HelpItem items[]={
++                {"F1","Help"}, {"Space","New landscape"}, {"Enter","Time of day"},
++                {"Shift","Season"}, {"Tab","Weather"}, {"Alt","Clear weather"},
++                {"Ctrl","Clear landscape"}, {"Backspace","Clear objects"},
++                {"Delete","Clear all"}, {"Other keys","Spawn objects"},
++                {"Esc","Hold 5 seconds to exit"}
+             };
+-            int font=std::clamp(h/40, 10, 24);
+-            while (font>1 && (MeasureText(lines[0],font)>w-16 ||
+-                   MeasureText(lines[1],font)>w-16 || MeasureText(lines[2],font)>w-16)) --font;
+-            const int lineHeight=font+4;
+-            const int top=h-5-3*lineHeight-12;
+-            DrawRectangle(0,top,w,h-top,Fade(BLACK,.78f));
+-            for(int i=0;i<3;i++)
+-                DrawText(lines[i],(w-MeasureText(lines[i],font))/2,top+6+i*lineHeight,font,RAYWHITE);
++            constexpr int count=sizeof(items)/sizeof(items[0]);
++            int font=std::clamp(h/36, 12, 32);
++            const int margin=12;
++            int pad, gap, separator, lineHeight, rows;
++            int widths[count], rowStart[count], rowWidth[count];
++            for (;;) {
++                pad=std::max(3,font/3); gap=std::max(4,font/3);
++                separator=2*gap+2; lineHeight=font+2*pad+gap;
++                rows=1; rowStart[0]=0; rowWidth[0]=0;
++                int widest=0;
++                for(int i=0;i<count;i++) {
++                    widths[i]=MeasureText(items[i].key,font)+2*pad+gap+
++                              MeasureText(items[i].description,font);
++                    widest=std::max(widest,widths[i]);
++                    if(rowWidth[rows-1]>0 && rowWidth[rows-1]+separator+widths[i]>w-2*margin) {
++                        rowStart[rows]=i; rowWidth[rows]=0; ++rows;
++                    }
++                    if(rowWidth[rows-1]>0) rowWidth[rows-1]+=separator;
++                    rowWidth[rows-1]+=widths[i];
++                }
++                if(font<=1 || (widest<=w-2*margin && rows*lineHeight+2*gap+5<=h)) break;
++                --font;
++            }
++            const Color keyColor={142,218,255,255};
++            const Color keyFill={36,59,80,255};
++            const Color separatorColor={229,182,92,255};
++            const int top=h-5-rows*lineHeight-2*gap;
++            DrawRectangle(0,top,w,h-5-top,Fade(BLACK,.88f));
++            for(int r=0;r<rows;r++) {
++                int x=(w-rowWidth[r])/2;
++                int y=top+gap+r*lineHeight;
++                const int end=r+1<rows?rowStart[r+1]:count;
++                for(int i=rowStart[r];i<end;i++) {
++                    if(i>rowStart[r]) {
++                        DrawRectangle(x+gap,y+pad,2,font,separatorColor);
++                        x+=separator;
++                    }
++                    int kw=MeasureText(items[i].key,font)+2*pad;
++                    DrawRectangle(x,y,kw,font+2*pad,keyFill);
++                    DrawRectangleLines(x,y,kw,font+2*pad,keyColor);
++                    DrawText(items[i].key,x+pad,y+pad,font,keyColor);
++                    DrawText(items[i].description,x+kw+gap,y+pad,font,WHITE);
++                    x+=widths[i];
++                }
++            }
+         }
+         if (esc>0)DrawRectangle(0, h-5, w*esc/5, 5, GRAY);
+         EndDrawing();

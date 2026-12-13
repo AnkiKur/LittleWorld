@@ -1,0 +1,133 @@
+diff --git a/main.cpp b/main.cpp
+index 167d943..69ecce9 100644
+--- a/main.cpp
++++ b/main.cpp
+@@ -1122,6 +1122,107 @@ public:
+     }
+ };
+ 
++// Original procedural scores and environmental loops. No external assets.
++class WorldAudio {
++    using Clip=AudioEngine::Clip;
++    static constexpr int Rate=AudioEngine::Rate;
++    static constexpr float Tau=6.28318530718f;
++    struct Profile { int root, tempo, timbre; float wind, water, birds, hum; };
++    static constexpr Profile profiles[13]={
++        {60,76,0,.25f,0,.65f,0}, {65,96,1,.22f,0,.7f,0},
++        {62,66,2,.25f,.85f,.18f,0}, {55,60,3,.75f,0,.12f,0},
++        {67,64,4,.45f,0,.08f,0}, {60,88,2,.18f,0,.35f,.12f},
++        {58,90,5,.12f,0,.08f,.65f}, {57,72,1,.12f,.25f,.5f,0},
++        {64,82,2,.55f,0,.25f,0}, {62,72,5,.15f,.7f,.3f,0},
++        {57,68,2,.8f,0,0,0}, {65,100,1,.2f,.15f,.9f,0},
++        {48,52,3,0,0,0,0}
++    };
++    std::array<Clip,13> scores, surroundings;
++    std::array<Clip,5> weather;
++    static float noise(unsigned& s) { s=1664525u*s+1013904223u; return float(s>>8)/8388608.f-1.f; }
++    static float hz(int midi) { return 440.f*std::pow(2.f,(midi-69)/12.f); }
++    static void note(Clip& c,int start,float duration,int pitch,int timbre,float gain) {
++        int n=static_cast<int>(duration*Rate); float f=hz(pitch);
++        for(int i=0;i<n;i++) {
++            float t=i/float(Rate),u=i/float(n),p=Tau*f*t;
++            float env=std::min(1.f,t/.035f)*std::min(1.f,(1-u)*8.f),v=0;
++            switch(timbre) {
++                case 0:v=std::sin(p)+.13f*std::sin(2*p);break;
++                case 1:v=(std::sin(p)+.25f*std::sin(4*p))*std::exp(-5*u);break;
++                case 2:v=(std::sin(p)+.28f*std::sin(2*p)+.12f*std::sin(3*p))*std::exp(-3*u);break;
++                case 3:v=(std::sin(p)+.35f*std::sin(p*1.003f))*std::sin(3.14159265f*u);break;
++                case 4:v=(std::sin(p)+.24f*std::sin(2.76f*p))*std::exp(-4*u);break;
++                default:v=(std::sin(p)+.2f*std::sin(2*p)+.08f*std::sin(4*p))*std::exp(-2*u);break;
++            }
++            c[(start+i)%c.size()]+=gain*v*env;
++        }
++    }
++    static Clip score(const Profile& p,int id) {
++        float beat=60.f/p.tempo; Clip c(static_cast<size_t>(32*beat*Rate),0);
++        const int roots[]={0,5,9,7,0,4,5,7};
++        const int melody[]={0,4,7,9,7,4,2,7,4,9,12,7,2,4,7,2};
++        for(int bar=0;bar<8;bar++) {
++            int r=roots[bar],third=r==9||r==4?3:4;
++            for(int interval:{0,third,7}) note(c,int(bar*4*beat*Rate),3.9f*beat,p.root+r+interval-12,3,.075f);
++            for(int j=0;j<4;j++) {
++                if((j+bar+id)%5==0) continue;
++                int m=melody[(bar*2+j+id)%16];
++                note(c,int((bar*4+j)*beat*Rate),beat*.88f,p.root+m,p.timbre,.20f);
++            }
++        }
++        return c;
++    }
++    static Clip nature(const Profile& p,int id) {
++        Clip c(Rate*8); unsigned seed=12345u+unsigned(id)*7919u; float low=0,mid=0;
++        for(size_t i=0;i<c.size();i++) {
++            float t=i/float(Rate),n=noise(seed); low+=.008f*(n-low); mid+=.09f*(n-mid);
++            float wave=.55f+.45f*std::sin(Tau*t/4.f);
++            float bird=0,phase=std::fmod(t+id*.37f,2.f);
++            if(phase<.19f) bird=std::sin(Tau*(1150*phase+2200*phase*phase))*std::sin(3.14159265f*phase/.19f);
++            if(id==7 && phase<.19f) bird=std::sin(Tau*170*phase)*std::sin(3.14159265f*phase/.19f);
++            float hum=std::sin(Tau*55*t)*(.5f+.5f*std::sin(Tau*t/8.f));
++            c[i]=p.wind*low*1.8f+p.water*mid*wave*.8f+p.birds*bird*.13f+p.hum*hum*.13f;
++        }
++        seam(c); return c;
++    }
++    static void seam(Clip& c) {
++        // Fade both ends of noise loops to zero; avoids discontinuities at wrap.
++        for(int i=0;i<Rate/50;i++) {float g=i/float(Rate/50);c[i]*=g;c[c.size()-1-i]*=g;}
++    }
++    static Clip weatherLoop(int w) {
++        Clip c(Rate*8); unsigned seed=98765u+unsigned(w); float low=0,mid=0;
++        for(size_t i=0;i<c.size();i++) {
++            float n=noise(seed),t=i/float(Rate);low+=.005f*(n-low);mid+=.15f*(n-mid);
++            switch(w) {
++                case 1:c[i]=low*1.4f;break;
++                case 2:c[i]=.25f*n+.65f*mid;break;
++                case 3:c[i]=low*.8f*(.6f+.4f*std::sin(Tau*t/4));break;
++                case 4:c[i]=low*.45f;break;
++            }
++        }
++        seam(c);return c;
++    }
++public:
++    void start() {
++        for(int i=0;i<13;i++) {scores[i]=score(profiles[i],i);if(i!=12) surroundings[i]=nature(profiles[i],i);}
++        for(int i=1;i<5;i++) weather[i]=weatherLoop(i);
++    }
++    void update(AudioEngine& mixer,const Landscape& l) {
++        int id=static_cast<int>(l.type),w=static_cast<int>(l.weather);
++        bool valid=id>=0 && id<13, air=valid && id!=12;
++        mixer.setBed(AudioEngine::Music,valid?&scores[id]:nullptr);
++        mixer.setBed(AudioEngine::Ambience,air?&surroundings[id]:nullptr);
++        mixer.setBed(AudioEngine::WeatherLayer,air&&w>0&&w<5?&weather[w]:nullptr);
++        const float dayGain[]={.85f,1.f,.72f,.42f};
++        const float seasonGain[]={1.f,1.f,.85f,.72f};
++        float d=air?dayGain[static_cast<int>(l.daytime)]:1.f;
++        float s=air?seasonGain[static_cast<int>(l.season)]:1.f;
++        mixer.setGain(AudioEngine::Music,.22f*d*s*(w==2?.72f:w==4?.8f:1.f));
++        mixer.setGain(AudioEngine::Ambience,.18f*(.45f+.55f*d)*s);
++        mixer.setGain(AudioEngine::WeatherLayer,w==2?.24f:.12f);
++    }
++};
++
+ // Application initialization and main loop
+ int main() {
+ 
+@@ -1139,9 +1240,12 @@ int main() {
+     // Audio initialization
+     InitAudioDevice();
+     bool audio=IsAudioDeviceReady();
++    WorldAudio worldAudio;
+     AudioEngine mixer;
+     if(audio && !mixer.start()) TraceLog(LOG_WARNING,"LittleWorld: audio mixer unavailable");
+ 
++    if(audio) worldAudio.start();
++
+     // Scene state
+     std::vector<Obj> objects;
+     Landscape land;
+@@ -1209,6 +1313,7 @@ int main() {
+             }
+         }
+ 
++        worldAudio.update(mixer,land);
+         mixer.update();
+ 
+         // Object lifetime update

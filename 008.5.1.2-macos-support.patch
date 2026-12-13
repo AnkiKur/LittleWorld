@@ -1,0 +1,58 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 8823b51..29d7ff1 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -12,6 +12,12 @@ FetchContent_Declare(raylib URL https://github.com/raysan5/raylib/archive/refs/t
+ FetchContent_MakeAvailable(raylib)
+ add_executable(LittleWorld main.cpp keyboard_guard.cpp)
+ target_link_libraries(LittleWorld PRIVATE raylib)
++if(APPLE)
++ set_target_properties(LittleWorld PROPERTIES
++  MACOSX_BUNDLE TRUE
++  MACOSX_BUNDLE_BUNDLE_NAME "LittleWorld"
++  MACOSX_BUNDLE_GUI_IDENTIFIER "local.ankikur.littleworld")
++endif()
+ if(WIN32)
+  target_link_libraries(LittleWorld PRIVATE user32)
+ endif()
+diff --git a/build-macos.sh b/build-macos.sh
+new file mode 100755
+index 0000000..ef6fb7e
+--- /dev/null
++++ b/build-macos.sh
+@@ -0,0 +1,16 @@
++#!/bin/bash
++set -euo pipefail
++cd "$(dirname "$0")"
++if ! command -v cmake >/dev/null 2>&1; then
++    echo 'CMake 3.20+ is required: https://cmake.org/download/' >&2
++    exit 1
++fi
++if ! xcode-select -p >/dev/null 2>&1; then
++    echo 'Install Command Line Tools: xcode-select --install' >&2
++    exit 1
++fi
++arch="$(uname -m)"
++build="build/macos-$arch"
++cmake -S . -B "$build" -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="$arch"
++cmake --build "$build" --config Release --parallel
++printf '\nApplication: %s/LittleWorld.app\n' "$build"
+diff --git a/main.cpp b/main.cpp
+index a6826f0..3ffb0ec 100644
+--- a/main.cpp
++++ b/main.cpp
+@@ -1787,9 +1787,14 @@ int main() {
+     SetConfigFlags(FLAG_VSYNC_HINT|FLAG_WINDOW_RESIZABLE);
+     InitWindow(960, 540, "LittleWorld");
+     SetExitKey(KEY_NULL);
++#ifdef __APPLE__
++    // Avoid exclusive display-mode changes on macOS.
++    ToggleBorderlessWindowed();
++#else
+     int mon=GetCurrentMonitor();
+     SetWindowSize(GetMonitorWidth(mon), GetMonitorHeight(mon));
+     ToggleFullscreen();
++#endif
+     SetTargetFPS(60);
+     HideCursor();
+     KeyboardGuard keyboardGuard(GetWindowHandle());

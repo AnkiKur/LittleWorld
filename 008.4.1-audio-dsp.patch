@@ -1,0 +1,109 @@
+diff --git a/main.cpp b/main.cpp
+index 6eab9dd..f6d5ce6 100644
+--- a/main.cpp
++++ b/main.cpp
+@@ -1219,7 +1219,15 @@ public:
+ private:
+     struct Voice { const Clip* clip=nullptr; size_t pos=0; float left=0,right=0; };
+     struct Bed { const Clip* clip=nullptr; size_t pos=0; float gain=0; };
+-    struct Track { Bed current, outgoing; float gain=0,target=0; };
++    // One slot per possible world clip, including rapid revisits.
++    struct Track { std::array<Bed,13> slots{}; const Clip* selected=nullptr; };
++    std::array<float,3> filtered{}, cutoff{{1,1,1}}, cutoffTarget{{1,1,1}};
++    static constexpr int DelayL=1499, DelayR=2203;
++    std::array<float,DelayL> delayL{};
++    std::array<float,DelayR> delayR{};
++    int delayIndexL=0,delayIndexR=0;
++    float wet=0,wetTarget=0,feedback=.25f,feedbackTarget=.25f;
++    static float coefficient(float hz) { return 1.f-std::exp(-6.2831853f*hz/Rate); }
+     std::array<Clip,OBJECT_COUNT> clips{}, calls{};
+     std::array<Voice,MaxVoices> voices{};
+     std::array<Track,3> beds{};
+@@ -1244,17 +1252,32 @@ private:
+                 gains[j]+=std::clamp(targets[j]-gains[j],-gainStep,gainStep);
+             for(int j=0;j<3;j++) {
+                 auto& t=beds[j];
+-                t.current.gain+=std::clamp(t.target-t.current.gain,-fadeStep,fadeStep);
+-                t.outgoing.gain=std::max(0.f,t.outgoing.gain-fadeStep);
+-                float v=(bedSample(t.current)+bedSample(t.outgoing))*gains[j];
++                float v=0;
++                for(auto& bed:t.slots) if(bed.clip) {
++                    float target=bed.clip==t.selected?1.f:0.f;
++                    bed.gain+=std::clamp(target-bed.gain,-fadeStep,fadeStep);
++                    v+=bedSample(bed);
++                    if(target==0 && bed.gain<=0) bed={};
++                }
++                cutoff[j]+=(cutoffTarget[j]-cutoff[j])*.00015f;
++                filtered[j]+=cutoff[j]*(v-filtered[j]);
++                v=filtered[j]*gains[j];
+                 left+=v; right+=v;
+-                if(t.outgoing.gain==0) t.outgoing={};
+             }
+             for(auto& v:voices) if(v.clip) {
+                 float x=(*v.clip)[v.pos++]*gains[Objects];
+                 left+=x*v.left; right+=x*v.right;
+                 if(v.pos>=v.clip->size()) v={};
+             }
++            // Short stereo feedback delays, with bounded feedback and smooth wet mix.
++            wet+=(wetTarget-wet)*.00015f;
++            feedback+=(feedbackTarget-feedback)*.00015f;
++            float echoL=delayL[delayIndexL],echoR=delayR[delayIndexR];
++            delayL[delayIndexL]=left+echoR*feedback;
++            delayR[delayIndexR]=right+echoL*feedback;
++            delayIndexL=(delayIndexL+1)%DelayL;
++            delayIndexR=(delayIndexR+1)%DelayR;
++            left+=wet*echoL; right+=wet*echoR;
+             float peak=std::max(std::abs(left),std::abs(right));
+             float desired=peak>.85f?.85f/peak:1.f;
+             limiter=std::min(desired,limiter+(1.f-limiter)*.0002f);
+@@ -1283,10 +1306,21 @@ public:
+     void setBed(Layer layer,const Clip* clip) {
+         if(layer>=Objects) return;
+         auto& t=beds[layer];
+-        if(t.current.clip==clip) return;
+-        t.outgoing=t.current;
+-        t.current={clip,0,0};
+-        t.target=clip?1.f:0.f;
++        if(t.selected==clip) return;
++        if(clip && !clip->empty()) {
++            auto existing=std::find_if(t.slots.begin(),t.slots.end(),[&](const Bed& b){return b.clip==clip;});
++            if(existing==t.slots.end()) {
++                auto free=std::find_if(t.slots.begin(),t.slots.end(),[](const Bed& b){return !b.clip;});
++                if(free==t.slots.end()) return; // Capacity covers all 13 world themes.
++                *free={clip,0,0};
++            }
++        } else clip=nullptr;
++        t.selected=clip;
++    }
++    void setAcoustics(float musicHz,float ambienceHz,float weatherHz,float amount,float decay) {
++        cutoffTarget={coefficient(musicHz),coefficient(ambienceHz),coefficient(weatherHz)};
++        wetTarget=std::clamp(amount,0.f,.25f);
++        feedbackTarget=std::clamp(decay,0.f,.65f);
+     }
+     void play(int k,float x,bool periodic=false) {
+         if(!ready || k<0 || k>=OBJECT_COUNT) return;
+@@ -1309,6 +1343,9 @@ public:
+         if(!ready) return;
+         StopAudioStream(stream); UnloadAudioStream(stream);
+         ready=false; voices={}; beds={};
++        delayL={}; delayR={}; filtered={}; delayIndexL=delayIndexR=0;
++        wet=wetTarget=0; feedback=feedbackTarget=.25f; limiter=1;
++        cutoff=cutoffTarget={1,1,1};
+     }
+ };
+ 
+@@ -1410,6 +1447,14 @@ public:
+         mixer.setGain(AudioEngine::Music,.22f*d*s*(w==2?.72f:w==4?.8f:1.f));
+         mixer.setGain(AudioEngine::Ambience,.18f*(.45f+.55f*d)*s);
+         mixer.setGain(AudioEngine::WeatherLayer,w==2?.24f:.12f);
++        // Artistic weather coloration, not a physical atmospheric simulation.
++        const float musicHz[]={18000,9500,4200,3000,2400};
++        const float ambienceHz[]={18000,12000,6500,3800,2800};
++        const float weatherHz[]={18000,14000,12000,6500,5000};
++        const float roomWet[]={.09f,.025f,.035f,.19f,.08f,.055f,.14f,.045f,.025f,.04f,.025f,.11f,0};
++        const float roomDecay[]={.32f,.18f,.22f,.58f,.30f,.24f,.45f,.24f,.18f,.22f,.18f,.38f,0};
++        mixer.setAcoustics(air?musicHz[w]:18000.f,air?ambienceHz[w]:18000.f,
++            air?weatherHz[w]:18000.f,air?roomWet[id]:0.f,air?roomDecay[id]:0.f);
+     }
+ };
+ 

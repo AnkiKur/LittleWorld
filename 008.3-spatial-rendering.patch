@@ -1,0 +1,133 @@
+diff --git a/main.cpp b/main.cpp
+index 79582d5..6eab9dd 100644
+--- a/main.cpp
++++ b/main.cpp
+@@ -1414,6 +1414,84 @@ public:
+ };
+ 
+ // Application initialization and main loop
++// Background-only crossfade. The previous composited frame is retained on
++// interruption, so rapid changes do not restart from an obsolete landscape.
++class SceneTransition {
++    RenderTexture2D current{}, previous{};
++    Landscape last{};
++    int width=0,height=0;
++    float elapsed=0;
++    bool valid=false;
++    static constexpr float Duration=.65f;
++    static void blit(RenderTexture2D target,int w,int h,float alpha) {
++        DrawTextureRec(target.texture,{0,0,float(w),-float(h)},{0,0},Fade(WHITE,alpha));
++    }
++public:
++    void release() {
++        if(current.id) UnloadRenderTexture(current);
++        if(previous.id) UnloadRenderTexture(previous);
++        current={}; previous={}; valid=false;
++    }
++    void prepare(const Landscape& l,int w,int h,float t,float dt) {
++        if(w<=0 || h<=0) return;
++        if(w!=width || h!=height) {
++            release(); width=w; height=h;
++            current=LoadRenderTexture(w,h); previous=LoadRenderTexture(w,h);
++        }
++        if(!current.id || !previous.id) return;
++        bool changed=valid && (l.type!=last.type || l.season!=last.season ||
++            l.daytime!=last.daytime || l.weather!=last.weather || l.a!=last.a);
++        if(changed) { std::swap(current,previous); elapsed=0; }
++        else elapsed=valid?std::min(Duration,elapsed+dt):Duration;
++        BeginTextureMode(current);
++        background(l,w,h,t); atmosphere(l,w,h,t);
++        if(elapsed<Duration) {
++            float u=elapsed/Duration;
++            blit(previous,w,h,1.f-u*u*(3.f-2.f*u));
++        }
++        EndTextureMode();
++        last=l; valid=true;
++    }
++    void draw(const Landscape& l,int w,int h,float t) const {
++        if(valid && current.id) blit(current,w,h,1.f);
++        else { background(l,w,h,t); atmosphere(l,w,h,t); }
++    }
++};
++
++static float perspective(const Landscape& l,SpawnZone zone,float y) {
++    if(l.type==LandscapeType::Empty || l.type==LandscapeType::Space || zone==SZ::Space) return 1.f;
++    if(zone==SZ::Air) return .85f+.25f*std::clamp((y-.19f)/.31f,0.f,1.f);
++    return .72f+.55f*std::clamp((y-.52f)/.38f,0.f,1.f);
++}
++
++// Soft contact shadows and stylized water reflections, not collision geometry.
++static void contactEffect(const Landscape& l,SpawnZone zone,Vector2 p,float scale,float alpha,int w,int h,float t) {
++    if(l.type==LandscapeType::Empty || l.type==LandscapeType::Space || zone==SZ::Space || zone==SZ::Air || zone==SZ::Water) return;
++    if(zone==SZ::Surface) {
++        if((l.type==LandscapeType::River || l.type==LandscapeType::Swamp) && l.season==Season::Winter) return;
++        if(l.type!=LandscapeType::Coast && l.type!=LandscapeType::River && l.type!=LandscapeType::Swamp) return;
++        for(int i=0;i<3;i++) {
++            float y=p.y+scale/h*(.32f+i*.12f);
++            float x=p.x+scale/w*.08f*std::sin(t*3+i);
++            float radius=scale*(.48f-i*.10f);
++            // Keep the entire ripple within a conservative water boundary.
++            float edge=radius/w;
++            if(l.type==LandscapeType::Coast && y+.004f>.75f) continue;
++            if(l.type==LandscapeType::River) {
++                float k=(y-.52f)/.03f, center=.5f+.13f*std::sin(k*.36f+l.a[0]);
++                if(y>.97f || std::abs(x-center)+edge>.035f+k*.009f) continue;
++            }
++            if(l.type==LandscapeType::Swamp && (std::abs(x-.5f)+edge>.30f || y>.91f)) continue;
++            DrawEllipse(int(x*w),int(y*h),radius,std::max(1.f,scale*.045f),Fade(RAYWHITE,alpha*(.22f-i*.05f)));
++        }
++        return;
++    }
++    float strength=l.daytime==Daytime::Night?.12f:.24f;
++    if(l.weather!=Weather::Clear) strength*=.65f;
++    float offset=l.daytime==Daytime::Morning?-.18f:l.daytime==Daytime::Evening?.18f:0.f;
++    DrawEllipse(int(p.x*w+scale*offset),int(p.y*h+scale*.65f),scale*.55f,scale*.12f,Fade(BLACK,alpha*strength));
++}
++
+ int main() {
+ 
+     // Window and fullscreen setup
+@@ -1441,6 +1519,7 @@ int main() {
+     Landscape land;
+     float esc=0, clock=0, lastSound=-1, lastCall=-1;
+     double helpUntil=0;
++    SceneTransition sceneTransition;
+     while (!WindowShouldClose()) {
+ 
+         // Frame timing and screen dimensions
+@@ -1527,13 +1606,24 @@ int main() {
+         }), objects.end());
+ 
+         // Render background and objects
++        sceneTransition.prepare(land,w,h,clock,dt);
+         BeginDrawing();
+-        background(land, w, h, clock);
+-        atmosphere(land,w,h,clock);
+-        for (const auto&o:objects) {
++        sceneTransition.draw(land,w,h,clock);
++        struct RenderItem { const Obj* object; Vector2 position; };
++        std::array<RenderItem,100> order{};
++        size_t count=0;
++        for(const auto& o:objects) order[count++]={&o,motionPosition(o,land)};
++        std::stable_sort(order.begin(),order.begin()+count,[](const RenderItem& a,const RenderItem& b) {
++            return a.position.y<b.position.y;
++        });
++        for(size_t i=0;i<count;i++) {
++            const auto& o=*order[i].object;
+             float a=std::min({1.f, o.age/.3f, (o.life-o.age)/.35f});
+             float scale=std::min(w, h)*o.size*(.55f+.45f*std::min(1.f, o.age/.3f));
+-            Vector2 p=motionPosition(o,land);
++            Vector2 p=order[i].position;
++            const auto zone=catalog[o.kind].zone;
++            scale*=perspective(land,zone,p.y);
++            contactEffect(land,zone,p,scale,a,w,h,clock);
+             Obj future=o;
+             future.motionAge+=.025f;
+             float dx=motionPosition(future,land).x-p.x;
+@@ -1614,5 +1704,6 @@ int main() {
+         mixer.stop();
+         CloseAudioDevice();
+     }
++    sceneTransition.release();
+     CloseWindow();
+ }

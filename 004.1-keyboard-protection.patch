@@ -1,0 +1,122 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 830fb27..e7901ef 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -10,7 +10,10 @@ if(MSVC)
+ endif()
+ FetchContent_Declare(raylib URL https://github.com/raysan5/raylib/archive/refs/tags/5.5.tar.gz)
+ FetchContent_MakeAvailable(raylib)
+-add_executable(LittleWorld main.cpp)
++add_executable(LittleWorld main.cpp keyboard_guard.cpp)
++if(WIN32)
++ target_link_libraries(LittleWorld PRIVATE user32)
++endif()
+ target_link_libraries(LittleWorld PRIVATE raylib)
+ if(MSVC)
+  target_link_options(LittleWorld PRIVATE /SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup)
+diff --git a/keyboard_guard.cpp b/keyboard_guard.cpp
+new file mode 100644
+index 0000000..5a6f80a
+--- /dev/null
++++ b/keyboard_guard.cpp
+@@ -0,0 +1,55 @@
++#include "keyboard_guard.h"
++
++#ifdef _WIN32
++#define WIN32_LEAN_AND_MEAN
++#include <windows.h>
++#include <array>
++
++namespace {
++HWND gameWindow = nullptr;
++HHOOK keyboardHook = nullptr;
++std::array<bool, 256> suppressed{};
++
++LRESULT CALLBACK filterKeyboard(int code, WPARAM message, LPARAM data) {
++    if (code == HC_ACTION) {
++        const auto& key = *reinterpret_cast<const KBDLLHOOKSTRUCT*>(data);
++        const DWORD vk = key.vkCode;
++        const bool down = message == WM_KEYDOWN || message == WM_SYSKEYDOWN;
++        const bool up = message == WM_KEYUP || message == WM_SYSKEYUP;
++        if (up && vk < suppressed.size() && suppressed[vk]) {
++            suppressed[vk] = false;
++            return 1;
++        }
++        if (down && GetForegroundWindow() == gameWindow) {
++            const bool alt = (key.flags & LLKHF_ALTDOWN) != 0;
++            const bool ctrl = (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0;
++            const bool block = vk == VK_LWIN || vk == VK_RWIN || vk == VK_F23 ||
++                (alt && (vk == VK_TAB || vk == VK_ESCAPE || vk == VK_F4 || vk == VK_SPACE)) ||
++                (ctrl && vk == VK_ESCAPE);
++            if (block) {
++                if (vk < suppressed.size()) suppressed[vk] = true;
++                return 1;
++            }
++        }
++    }
++    return CallNextHookEx(nullptr, code, message, data);
++}
++}
++
++KeyboardGuard::KeyboardGuard(void* window) {
++    gameWindow = static_cast<HWND>(window);
++    keyboardHook = SetWindowsHookExW(WH_KEYBOARD_LL, filterKeyboard, GetModuleHandleW(nullptr), 0);
++}
++
++void KeyboardGuard::release() {
++    if (keyboardHook) UnhookWindowsHookEx(keyboardHook);
++    keyboardHook = nullptr;
++    gameWindow = nullptr;
++    suppressed.fill(false);
++}
++#else
++KeyboardGuard::KeyboardGuard(void*) {}
++void KeyboardGuard::release() {}
++#endif
++
++KeyboardGuard::~KeyboardGuard() { release(); }
+diff --git a/keyboard_guard.h b/keyboard_guard.h
+new file mode 100644
+index 0000000..610fa6c
+--- /dev/null
++++ b/keyboard_guard.h
+@@ -0,0 +1,10 @@
++#pragma once
++
++class KeyboardGuard {
++public:
++    explicit KeyboardGuard(void* window);
++    ~KeyboardGuard();
++    void release();
++    KeyboardGuard(const KeyboardGuard&) = delete;
++    KeyboardGuard& operator=(const KeyboardGuard&) = delete;
++};
+diff --git a/main.cpp b/main.cpp
+index 7df1d23..84e79af 100644
+--- a/main.cpp
++++ b/main.cpp
+@@ -3,6 +3,7 @@
+ #include <cmath>
+ #include <algorithm>
+ #include <array>
++#include "keyboard_guard.h"
+ 
+ // Object state and shared helpers
+ struct Obj {
+@@ -652,6 +653,7 @@ int main() {
+     ToggleFullscreen();
+     SetTargetFPS(60);
+     HideCursor();
++    KeyboardGuard keyboardGuard(GetWindowHandle());
+ 
+     // Audio initialization
+     InitAudioDevice();
+@@ -733,6 +735,8 @@ int main() {
+         EndDrawing();
+     }
+ 
++    keyboardGuard.release();
++
+     // Release audio resources
+     if (audio) {
+         for (auto s:sounds)UnloadSound(s);

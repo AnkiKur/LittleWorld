@@ -1,0 +1,59 @@
+diff --git a/main.cpp b/main.cpp
+index f32c49f..a6826f0 100644
+--- a/main.cpp
++++ b/main.cpp
+@@ -1743,7 +1743,7 @@ struct Diagnostics {
+         x+=10; y+=8;
+         char buf[192];
+         auto text=[&](const char* v,Color c=RAYWHITE){DrawText(v,x,y,font,c); y+=line;};
+-        text("LITTLEWORLD / DIAGNOSTICS [F2]",SKYBLUE);
++        text("LITTLEWORLD / DIAGNOSTICS [Hold F2: 5s]",SKYBLUE);
+         text(unlimited?"F3: Uncapped (VSync off requested)":"F3: 60 FPS (software limit)",SKYBLUE);
+         float sum=0,peak=0; for(size_t i=0;i<count;i++){sum+=frames[i]; peak=std::max(peak,frames[i]);}
+         float avg=count?sum/count:0;
+@@ -1812,6 +1812,8 @@ int main() {
+     Landscape land;
+     float esc=0, clock=0, lastSound=-1, lastCall=-1;
+     double helpUntil=0;
++    double diagnosticHoldStart=-1;
++    bool diagnosticHoldConsumed=false;
+     SceneTransition sceneTransition;
+     while (!WindowShouldClose()) {
+ 
+@@ -1828,17 +1830,35 @@ int main() {
+         }
+         else esc=0;
+ 
++        // Diagnostic mode requires a fresh, uninterrupted five-second hold.
++        if (IsWindowFocused() && IsKeyDown(KEY_F2)) {
++            if (diagnosticHoldStart<0) diagnosticHoldStart=GetTime();
++            if (!diagnosticHoldConsumed && GetTime()-diagnosticHoldStart>=5.0) {
++                diagnosticHoldConsumed=true;
++                diag.visible=!diag.visible;
++                if (!diag.visible && diag.unlimited) {
++                    diag.unlimited=false;
++                    SetTargetFPS(60);
++                }
++                diag.cursor=diag.count=0;
++            }
++        } else {
++            diagnosticHoldStart=-1;
++            if (!IsKeyDown(KEY_F2)) diagnosticHoldConsumed=false;
++        }
++
+         // Keyboard events and object creation
+         for (int key=GetKeyPressed();key!=0;key=GetKeyPressed()) {
+             if (key==KEY_ESCAPE)continue;
+             if (key==KEY_F3) {
++                if (!diag.visible) continue;
+                 diag.unlimited=!diag.unlimited;
+                 if(diag.unlimited) { ClearWindowState(FLAG_VSYNC_HINT); SetTargetFPS(0); }
+                 else { SetTargetFPS(60); }
+                 diag.cursor=diag.count=0;
+                 continue;
+             }
+-            if (key==KEY_F2) { diag.visible=!diag.visible; continue; }
++            if (key==KEY_F2) continue;
+             if (key==KEY_F1) { helpUntil=GetTime()+5.0; continue; }
+             if (key==KEY_DELETE) {
+                 land.change(LandscapeType::Empty);

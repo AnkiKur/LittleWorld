@@ -1,0 +1,72 @@
+diff --git a/main.cpp b/main.cpp
+index 5d0231b..ef24c25 100644
+--- a/main.cpp
++++ b/main.cpp
+@@ -711,6 +711,14 @@ static int chooseObject(const Landscape& l) {
+     return -1;
+ }
+ 
++// Shared open terrain bounds for spawning, motion and perspective.
++static bool openGround(LandscapeType type) {
++    return type==LandscapeType::Forest || type==LandscapeType::WinterForest ||
++           type==LandscapeType::Meadow || type==LandscapeType::Mountains ||
++           type==LandscapeType::WheatField;
++}
++constexpr float OpenGroundHorizon=.48f, OpenGroundNear=.91f, OpenGroundFar=.56f;
++
+ // Coordinates follow the terrain drawn by background().
+ static Vector2 spawnPosition(int k,const Landscape& l) {
+     const auto zone=catalog[k].zone;
+@@ -733,6 +741,8 @@ static Vector2 spawnPosition(int k,const Landscape& l) {
+     }
+     if(l.type==LandscapeType::City) return {R(.13f,.87f),zone==SZ::Road?.87f:.79f};
+     if(l.type==LandscapeType::Village && zone==SZ::Road) return {R(.46f,.54f),.88f};
++    if(openGround(l.type) && zone==SZ::Ground)
++        return {R(.13f,.87f),R(OpenGroundFar,OpenGroundNear)};
+     return {R(.13f,.87f),R(.77f,.87f)};
+ }
+ 
+@@ -798,6 +808,8 @@ static Vector2 motionPosition(const Obj& o,const Landscape& l) {
+         x=o.x<.5f?reflectPath(x,.10f,.18f):reflectPath(x,.82f,.90f);
+         return {x,y};
+     }
++    if(openGround(l.type) && zone==SZ::Ground)
++        return {reflectPath(x,.13f,.87f),std::clamp(y,OpenGroundHorizon+.025f,OpenGroundNear)};
+     return {reflectPath(x,.13f,.87f),std::max(.55f,std::min(y,.90f))};
+ }
+ 
+@@ -931,8 +943,8 @@ static bool extendedBackground(const Landscape& l, int w, int h, float t) {
+             }
+             return true;
+         case LandscapeType::WheatField:
+-            rect(0,.52f,1,.48f,groundColor(l,C(218,184,92)));
+-            for(int i=0;i<13;i++) line(.5f+(i-6)*.035f,.53f,(i-1)/10.f,1,.008f,C(187,151,66));
++            rect(0,OpenGroundHorizon,1,1-OpenGroundHorizon,groundColor(l,C(218,184,92)));
++            for(int i=0;i<13;i++) line(.5f+(i-6)*.035f,OpenGroundHorizon+.01f,(i-1)/10.f,1,.008f,C(187,151,66));
+             if (l.season!=Season::Winter && l.season!=Season::Autumn) for(int i=0;i<24;i++) {
+                 float x=(i+.5f)/24.f, y=.83f+.15f*l.a[i], a=x+.012f*windSway(l,t,x);
+                 line(x,y,a,y-.13f,.003f,C(158,126,49));
+@@ -1023,11 +1035,11 @@ static void background(const Landscape& l, int w, int h, float t) {
+         }
+     }
+     Color land=groundColor(l,C(132,188,100));
+-    DrawRectangle(0, h*.65, w, h*.35, land);
+-    for (int i=0;i<6;i++)DrawEllipse(w*i/5.f, h*.66, w*.19, h*(.06+.08*l.a[i]), land);
++    DrawRectangle(0, h*OpenGroundHorizon, w, h*(1-OpenGroundHorizon), land);
++    for (int i=0;i<6;i++)DrawEllipse(w*i/5.f, h*OpenGroundHorizon, w*.19, h*(.035+.035*l.a[i]), land);
+     if (l.type==LandscapeType::Forest||l.type==LandscapeType::WinterForest) {
+         for (int i=0;i<12;i++) {
+-            float x=w*l.a[i], y=h*(.55+.25*l.a[i+12]), s=h*(.07+.06*l.a[i]);
++            float x=w*l.a[i], y=h*(.46+.25*l.a[i+12]), s=h*(.07+.06*l.a[i]);
+             DrawRectangle(x-s*.1, y-s*.1, s*.2, s*.8, BROWN);
+             float sway=s*.13f*windSway(l,t,x/w);
+             DrawTriangle({x-s, y}, {x+s, y}, {x+sway, y-s*1.7f}, leafColor(l,C(55, 128, 86)));
+@@ -1506,6 +1518,8 @@ public:
+ static float perspective(const Landscape& l,SpawnZone zone,float y) {
+     if(l.type==LandscapeType::Empty || l.type==LandscapeType::Space || zone==SZ::Space) return 1.f;
+     if(zone==SZ::Air) return .85f+.25f*std::clamp((y-.19f)/.31f,0.f,1.f);
++    if(openGround(l.type) && zone==SZ::Ground)
++        return .72f+.55f*std::clamp((y-OpenGroundFar)/(OpenGroundNear-OpenGroundFar),0.f,1.f);
+     return .72f+.55f*std::clamp((y-.52f)/.38f,0.f,1.f);
+ }
+ 

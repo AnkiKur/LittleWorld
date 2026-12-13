@@ -1,0 +1,197 @@
+diff --git a/main.cpp b/main.cpp
+index 8cf276a..1bf7fb5 100644
+--- a/main.cpp
++++ b/main.cpp
+@@ -3,6 +3,7 @@
+ #include <cmath>
+ #include <algorithm>
+ #include <array>
++#include <cstdio>
+ #include "keyboard_guard.h"
+ 
+ // Object state and shared helpers
+@@ -1392,6 +1393,20 @@ public:
+         update();
+         return true;
+     }
++    int activeVoices() const {
++        return static_cast<int>(std::count_if(voices.begin(),voices.end(),[](const Voice& v){return v.clip!=nullptr;}));
++    }
++    int activeBeds() const {
++        int n=0; for(const auto& t:beds) for(const auto& b:t.slots) if(b.clip) ++n;
++        return n;
++    }
++    size_t pcmBytes() const {
++        size_t n=0; for(const auto& bank:clips) for(const auto& c:bank) n+=c.capacity()*sizeof(float);
++        for(const auto& bank:calls) for(const auto& c:bank) n+=c.capacity()*sizeof(float);
++        return n;
++    }
++    int blocksLastUpdate=0;
++    bool available() const { return ready; }
+     void setGain(Layer layer,float gain) { targets[layer]=std::clamp(gain,0.f,1.f); }
+     // Future ambience/music clips must remain alive and immutable until stop().
+     // Null fades the layer out. Repeated selection of the same clip is a no-op.
+@@ -1434,10 +1449,11 @@ public:
+              coefficient(2500.f+15500.f*depth),0};
+     }
+     void update() {
++        blocksLastUpdate=0;
+         if(!ready) return;
+         // Raylib uses two sub-buffers. Bound work even after a stalled frame.
+         for(int i=0;i<2 && IsAudioStreamProcessed(stream);i++) {
+-            render(); UpdateAudioStream(stream,buffer.data(),Frames);
++            render(); UpdateAudioStream(stream,buffer.data(),Frames); ++blocksLastUpdate;
+         }
+     }
+     void stop() {
+@@ -1546,6 +1562,12 @@ public:
+         for(int i=0;i<13;i++) {scores[i]=score(profiles[i],i);if(i!=12) surroundings[i]=nature(profiles[i],i);}
+         for(int i=1;i<5;i++) weather[i]=weatherLoop(i);
+     }
++    size_t pcmBytes() const {
++        size_t n=0; for(const auto& c:scores) n+=c.capacity()*sizeof(float);
++        for(const auto& c:surroundings) n+=c.capacity()*sizeof(float);
++        for(const auto& c:weather) n+=c.capacity()*sizeof(float);
++        return n;
++    }
+     void update(AudioEngine& mixer,const Landscape& l) {
+         int id=static_cast<int>(l.type),w=static_cast<int>(l.weather);
+         bool valid=id>=0 && id<13, air=valid && id!=12;
+@@ -1680,6 +1702,65 @@ static void contactEffect(const Landscape& l,SpawnZone zone,Vector2 p,float scal
+     DrawEllipse(int(p.x*w+scale*offset),int(p.y*h+scale*.65f),scale*.55f,scale*.12f,Fade(BLACK,alpha*strength));
+ }
+ 
++// Main-thread timings: GPU execution and presentation are not isolated here.
++struct Diagnostics {
++    bool visible=false;
++    std::array<float,240> frames{};
++    size_t cursor=0,count=0;
++    double audio=0,background=0,objects=0,startup=0,started=0;
++    void record(float ms) {
++        frames[cursor]=ms; cursor=(cursor+1)%frames.size();
++        count=std::min(count+1,frames.size());
++    }
++    void draw(int w,int h,const Landscape& l,size_t objectCount,const AudioEngine& mixer,const WorldAudio& world) const {
++        if(!visible || w<320 || h<300) return;
++        const char* names[]={"Forest","Meadow","Coast","Mountains","Winter forest","Village","City","Swamp","Wheat field","River","Desert","Jungle","Space"};
++        const char* seasons[]={"Spring","Summer","Autumn","Winter"};
++        const char* days[]={"Morning","Day","Evening","Night"};
++        const char* weather[]={"Clear","Cloudy","Rain","Snow","Fog"};
++        int font=std::clamp(h/48,12,22), line=font+5;
++        int width=std::min(w-16,540), x=8,y=8;
++        int graph=std::min(65,h/10);
++        int height=13*line+graph+16;
++        while(height>h-16 && font>10) { --font; line=font+5; height=13*line+graph+16; }
++        if(height>h-16) return;
++        DrawRectangle(x,y,width,height,Fade(BLACK,.90f));
++        BeginScissorMode(x,y,width,height);
++        x+=10; y+=8;
++        char buf[192];
++        auto text=[&](const char* v,Color c=RAYWHITE){DrawText(v,x,y,font,c); y+=line;};
++        text("LITTLEWORLD / DIAGNOSTICS [F2]",SKYBLUE);
++        float sum=0,peak=0; for(size_t i=0;i<count;i++){sum+=frames[i]; peak=std::max(peak,frames[i]);}
++        float avg=count?sum/count:0;
++        std::snprintf(buf,sizeof(buf),"FPS %.1f | frame %.2f ms | max %.2f",avg>0?1000.f/avg:0,avg,peak); text(buf);
++        int gx=x,gy=y,gw=width-20;
++        DrawRectangle(gx,gy,gw,graph,Fade(GRAY,.25f));
++        float ceiling=std::max(33.34f,peak);
++        int target=gy+graph-int(graph*16.667f/ceiling);
++        DrawLine(gx,target,gx+gw,target,GRAY);
++        for(size_t i=1;i<count;i++) {
++            size_t a=(cursor+frames.size()-count+i-1)%frames.size(),b=(a+1)%frames.size();
++            DrawLine(gx+int((i-1)*gw/(frames.size()-1)),gy+graph-int(graph*frames[a]/ceiling),
++                     gx+int(i*gw/(frames.size()-1)),gy+graph-int(graph*frames[b]/ceiling),GREEN);
++        }
++        y+=graph+4;
++        std::snprintf(buf,sizeof(buf),"Objects: %zu / 100",objectCount); text(buf);
++        std::snprintf(buf,sizeof(buf),"Audio: %s | voices %d / %d",mixer.available()?"ON":"OFF",mixer.activeVoices(),AudioEngine::MaxVoices); text(buf);
++        std::snprintf(buf,sizeof(buf),"Beds: %d | blocks/frame: %d",mixer.activeBeds(),mixer.blocksLastUpdate); text(buf);
++        std::snprintf(buf,sizeof(buf),"Audio CPU: %.3f ms",audio*1000); text(buf);
++        std::snprintf(buf,sizeof(buf),"Background CPU: %.3f ms",background*1000); text(buf);
++        std::snprintf(buf,sizeof(buf),"Objects CPU: %.3f ms",objects*1000); text(buf);
++        std::snprintf(buf,sizeof(buf),"PCM allocation: %.1f MiB",(mixer.pcmBytes()+world.pcmBytes())/1048576.0); text(buf);
++        std::snprintf(buf,sizeof(buf),"Audio startup: %.2f s | %dx%d",startup,w,h); text(buf);
++        int id=static_cast<int>(l.type);
++        std::snprintf(buf,sizeof(buf),"Landscape: %s",id>=0&&id<LANDSCAPE_COUNT?names[id]:"Empty"); text(buf);
++        std::snprintf(buf,sizeof(buf),"%s / %s / %s",seasons[int(l.season)],days[int(l.daytime)],weather[int(l.weather)]); text(buf);
++        auto seconds=static_cast<unsigned long long>(std::max(0.0,GetTime()-started));
++        std::snprintf(buf,sizeof(buf),"Session: %02llu:%02llu:%02llu",seconds/3600,seconds/60%60,seconds%60); text(buf);
++        EndScissorMode();
++    }
++};
++
+ int main() {
+ 
+     // Window and fullscreen setup
+@@ -1694,6 +1775,8 @@ int main() {
+     KeyboardGuard keyboardGuard(GetWindowHandle());
+ 
+     // Audio initialization
++    Diagnostics diag;
++    const double audioStart=GetTime();
+     InitAudioDevice();
+     bool audio=IsAudioDeviceReady();
+     WorldAudio worldAudio;
+@@ -1701,6 +1784,8 @@ int main() {
+     if(audio && !mixer.start()) TraceLog(LOG_WARNING,"LittleWorld: audio mixer unavailable");
+ 
+     if(audio) worldAudio.start();
++    diag.startup=GetTime()-audioStart;
++    diag.started=GetTime();
+ 
+     // Scene state
+     std::vector<Obj> objects;
+@@ -1711,6 +1796,7 @@ int main() {
+     while (!WindowShouldClose()) {
+ 
+         // Frame timing and screen dimensions
++        diag.record(GetFrameTime()*1000.f);
+         float dt=std::min(GetFrameTime(), .1f);
+         clock+=dt;
+         int w=GetScreenWidth(), h=GetScreenHeight();
+@@ -1725,6 +1811,7 @@ int main() {
+         // Keyboard events and object creation
+         for (int key=GetKeyPressed();key!=0;key=GetKeyPressed()) {
+             if (key==KEY_ESCAPE)continue;
++            if (key==KEY_F2) { diag.visible=!diag.visible; continue; }
+             if (key==KEY_F1) { helpUntil=GetTime()+5.0; continue; }
+             if (key==KEY_DELETE) {
+                 land.change(LandscapeType::Empty);
+@@ -1773,6 +1860,7 @@ int main() {
+             }
+         }
+ 
++        const double audioBegin=GetTime();
+         worldAudio.update(mixer,land);
+         // Sparse autonomous calls, using the current position rather than spawn position.
+         for(auto& o:objects) {
+@@ -1787,6 +1875,7 @@ int main() {
+             }
+         }
+         mixer.update();
++        diag.audio=GetTime()-audioBegin;
+ 
+         // Object lifetime update
+         for (auto &o:objects) { o.age+=dt; o.motionAge+=dt; }
+@@ -1795,9 +1884,12 @@ int main() {
+         }), objects.end());
+ 
+         // Render background and objects
++        const double bgBegin=GetTime();
+         sceneTransition.prepare(land,w,h,clock,dt);
+         BeginDrawing();
+         sceneTransition.draw(land,w,h,clock);
++        diag.background=GetTime()-bgBegin;
++        const double objectsBegin=GetTime();
+         struct RenderItem { const Obj* object; Vector2 position; };
+         std::array<RenderItem,100> order{};
+         size_t count=0;
+@@ -1835,6 +1927,8 @@ int main() {
+                 facing,o.motionAge*o.speed*9.f);
+         }
+         if(land.type==LandscapeType::Swamp) EndScissorMode();
++        diag.objects=GetTime()-objectsBegin;
++        diag.draw(w,h,land,objects.size(),mixer,worldAudio);
+         // Three fixed, centered rows of rounded keycaps.
+         if (GetTime()<helpUntil) {
+             struct HelpItem { const char* key; const char* description; };
