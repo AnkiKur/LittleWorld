@@ -4,6 +4,7 @@
 #include <array>
 #include <vector>
 #include <cstddef>
+#include <functional>
 
 class AudioEngine {
 public:
@@ -38,7 +39,7 @@ private:
     float musicSample(Bed& b);
     void render();
 public:
-    bool start();
+    bool start(const std::function<void()>& progress = {});
     int activeVoices() const;
     int activeBeds() const;
     std::size_t pcmBytes() const;

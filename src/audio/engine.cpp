@@ -74,7 +74,7 @@ void AudioEngine::render() {
         }
     }
 
-bool AudioEngine::start() {
+bool AudioEngine::start(const std::function<void()>& progress) {
         if(ready) return true;
         if(!IsAudioDeviceReady()) return false;
         for(int k=0;k<OBJECT_COUNT;k++) {
@@ -82,6 +82,7 @@ bool AudioEngine::start() {
                 clips[k][variant]=objectClip(k,Rate,false,variant);
                 if(soundProfiles[k].repeat>0) calls[k][variant]=objectClip(k,Rate,true,variant);
             }
+            if(progress) progress();
         }
         SetAudioStreamBufferSizeDefault(Frames);
         stream=LoadAudioStream(Rate,32,2);

@@ -7,7 +7,7 @@ class WorldAudio {
     std::array<Clip,13> scores, surroundings;
     std::array<Clip,5> weather;
 public:
-    void start();
+    void start(const std::function<void()>& progress = {});
     std::size_t pcmBytes() const;
     void update(AudioEngine& mixer,const Landscape& l);
 };

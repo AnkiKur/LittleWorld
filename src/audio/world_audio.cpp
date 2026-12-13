@@ -5,9 +5,9 @@
 #include <algorithm>
 using namespace world_audio_detail;
 
-    void WorldAudio::start() {
-        for(int i=0;i<13;i++) {scores[i]=score(profiles[i],i);if(i!=12) surroundings[i]=nature(profiles[i],i);}
-        for(int i=1;i<5;i++) weather[i]=weatherLoop(i);
+    void WorldAudio::start(const std::function<void()>& progress) {
+        for(int i=0;i<13;i++) {scores[i]=score(profiles[i],i);if(i!=12) surroundings[i]=nature(profiles[i],i); if(progress) progress();}
+        for(int i=1;i<5;i++) { weather[i]=weatherLoop(i); if(progress) progress(); }
     }
     size_t WorldAudio::pcmBytes() const {
         size_t n=0; for(const auto& c:scores) n+=c.capacity()*sizeof(float);
