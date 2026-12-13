@@ -12,221 +12,10 @@
 #include "objects/catalog.h"
 #include "objects/art.h"
 
-// Simplified climate rules, indexed by named landscape rather than numeric IDs.
-static bool seasonal(LandscapeType type) {
-    return type!=LandscapeType::Empty && type!=LandscapeType::Space &&
-           type!=LandscapeType::Desert &&
-           type!=LandscapeType::Jungle;
-}
-static bool atmospheric(LandscapeType type) {
-    return type!=LandscapeType::Empty && type!=LandscapeType::Space;
-}
-static bool weatherAllowed(LandscapeType type, Season season, Weather weather) {
-    if (weather==Weather::Clear) return true;
-    if (!atmospheric(type)) return false;
-    if (weather==Weather::Snow) return season==Season::Winter || type==LandscapeType::Mountains;
-    if (weather==Weather::Rain) return season!=Season::Winter;
-    if (weather==Weather::Fog) return type!=LandscapeType::Desert;
-    return weather==Weather::Cloudy;
-}
-
-// Landscape state and randomization
-struct Landscape {
-    LandscapeType type=LandscapeType::Empty;
-    Season season=Season::Summer;
-    Daytime daytime=Daytime::Day;
-    Weather weather=Weather::Clear;
-    std::array<float, 24> a{};
-    void validate() {
-        if (!seasonal(type)) season=Season::Summer;
-        if (!atmospheric(type)) daytime=Daytime::Day;
-        if (!weatherAllowed(type,season,weather)) weather=Weather::Clear;
-    }
-    void nextSeason() {
-        if (seasonal(type)) season=static_cast<Season>((static_cast<int>(season)+1)%static_cast<int>(Season::Count));
-        validate();
-    }
-    void nextDaytime() {
-        if (atmospheric(type)) daytime=static_cast<Daytime>((static_cast<int>(daytime)+1)%static_cast<int>(Daytime::Count));
-    }
-    void nextWeather() {
-        do {
-            weather=static_cast<Weather>((static_cast<int>(weather)+1)%static_cast<int>(Weather::Count));
-        } while (!weatherAllowed(type,season,weather));
-    }
-    void change(LandscapeType n) {
-        type=n;
-        if (n==LandscapeType::WinterForest) season=Season::Winter;
-        if (n==LandscapeType::Empty) { season=Season::Summer; daytime=Daytime::Day; weather=Weather::Clear; }
-        validate();
-        for (auto &v:a)v=R(0, 1);
-    }
-};
-
-static int objectWeight(int k,const Landscape& l) {
-    const auto& d=catalog[k];
-    if(l.type==LandscapeType::Empty) return 1;
-    if(l.season==Season::Winter && !d.winterAllowed) return 0;
-    // Snowman and sled require winter outside the unrestricted empty scene.
-    if((k==79 || k==80) && l.season!=Season::Winter) return 0;
-    if(l.season==Season::Winter && (l.type==LandscapeType::River || l.type==LandscapeType::Swamp)
-        && (d.zone==SZ::Water || d.zone==SZ::Surface)) return 0;
-    return d.weights[static_cast<int>(l.type)];
-}
-static int chooseObject(const Landscape& l) {
-    int total=0;
-    for(int k=0;k<OBJECT_COUNT;k++) total+=objectWeight(k,l);
-    if(total==0) return -1;
-    int ticket=GetRandomValue(1,total);
-    for(int k=0;k<OBJECT_COUNT;k++) {
-        ticket-=objectWeight(k,l);
-        if(ticket<=0) return k;
-    }
-    return -1;
-}
-
-// Shared open terrain bounds for spawning, motion and perspective.
-static bool openGround(LandscapeType type) {
-    return type==LandscapeType::Forest || type==LandscapeType::WinterForest ||
-           type==LandscapeType::Meadow || type==LandscapeType::Mountains ||
-           type==LandscapeType::WheatField;
-}
-static float lakeEdge(float y) {
-    float q=(y-LakeY)/LakeRY;
-    return LakeRX*std::sqrt(std::max(0.f,1.f-q*q));
-}
-static float riverCenter(const Landscape& l,float y) {
-    return .5f+.13f*std::sin((y-.52f)/.03f*.36f+l.a[0]);
-}
-static float riverWidth(float y) { return .045f+(y-.52f)*.30f; }
-static Vector2 bankPosition(const Landscape& l,float x,float y,bool right) {
-    float center=l.type==LandscapeType::Swamp?LakeX:riverCenter(l,y);
-    float edge=l.type==LandscapeType::Swamp?lakeEdge(y):riverWidth(y);
-    float lo=right?center+edge+.035f:.06f;
-    float hi=right?.94f:center-edge-.035f;
-    if(hi<=lo) return {right?.94f:.06f,y};
-    float span=hi-lo,q=std::fmod(x-lo,2*span);
-    if(q<0) q+=2*span;
-    return {lo+(q<=span?q:2*span-q),y};
-}
-
-// Coordinates follow the terrain drawn by background().
-static Vector2 spawnPosition(int k,const Landscape& l) {
-    const auto zone=catalog[k].zone;
-    if(l.type==LandscapeType::Empty || zone==SZ::Space) return {R(.13f,.87f),R(.19f,.81f)};
-    if(zone==SZ::Air) return {R(.13f,.87f),R(.23f,.48f)};
-    if(l.type==LandscapeType::Coast) {
-        if(zone==SZ::Water || zone==SZ::Surface) return {R(.13f,.87f),R(SeaHorizon+.07f,BeachHorizon-.07f)};
-        return {R(.13f,.87f),R(BeachHorizon+.07f,.91f)};
-    }
-    if(l.type==LandscapeType::River) {
-        if(zone==SZ::Water || zone==SZ::Surface) {
-            float y=R(.79f,.86f), i=(y-.52f)/.03f;
-            return {.5f+.13f*std::sin(i*.36f+l.a[0]),y};
-        }
-        float y=R(.59f,.91f);
-        return bankPosition(l,R(.06f,.94f),y,GetRandomValue(0,1)!=0);
-    }
-    if(l.type==LandscapeType::Swamp) {
-        if(zone==SZ::Water || zone==SZ::Surface) {
-            float y=R(LakeWaterFar,LakeWaterNear), edge=lakeEdge(y)*.75f;
-            return {R(LakeX-edge,LakeX+edge),y};
-        }
-        // Broad foreground shore, plus both side banks.
-        if(GetRandomValue(0,2)!=0) return {R(.10f,.90f),R(LakeFront,LakeBankNear)};
-        return bankPosition(l,R(.06f,.94f),R(LakeBankFar,LakeFront),GetRandomValue(0,1)!=0);
-    }
-    if(l.type==LandscapeType::City) return {R(.13f,.87f),zone==SZ::Road?.87f:.79f};
-    if(l.type==LandscapeType::Village && zone==SZ::Road) return {R(.46f,.54f),.88f};
-    if((openGround(l.type) || l.type==LandscapeType::Desert) && zone==SZ::Ground)
-        return {R(.13f,.87f),R(OpenGroundFar,OpenGroundNear)};
-    return {R(.13f,.87f),R(.77f,.87f)};
-}
-
-// Motion profiles are independent of artwork and compatibility weights.
-enum class Motion { Walk, Hop, Crawl, Fly, Flutter, Swim, Float, Drive, Drift, Rise, Still };
-static Motion motionFor(int k) {
-    const auto& d=catalog[k];
-    if(k==23) return Motion::Rise;
-    if(d.zone==SZ::Space) return Motion::Drift;
-    if(d.zone==SZ::Air) return d.category==OC::Insect?Motion::Flutter:Motion::Fly;
-    if(d.zone==SZ::Water) return Motion::Swim;
-    if(d.zone==SZ::Surface) return Motion::Float;
-    if(d.category==OC::Vehicle) return Motion::Drive;
-    if(k==1 || k==24 || k==27 || k==56) return Motion::Hop;
-    if(k==47 || k==52 || k==53 || k==55 || k==58 || k==59 || k==60) return Motion::Crawl;
-    if(d.category==OC::Animal) return Motion::Walk;
-    return Motion::Still;
-}
-
-// Reflect a continuous path at its limits, without teleporting at edges.
-static float reflectPath(float v,float lo,float hi) {
-    float span=hi-lo;
-    float q=std::fmod(v-lo,2*span);
-    if(q<0) q+=2*span;
-    return lo+(q<=span?q:2*span-q);
-}
-static Vector2 motionPosition(const Obj& o,const Landscape& l) {
-    const float t=o.motionAge, v=o.speed*o.direction;
-    float x=o.x,y=o.y;
-    const auto m=motionFor(o.kind);
-    const auto zone=catalog[o.kind].zone;
-    switch(m) {
-        case Motion::Walk: x+=v*.035f*t; y-=.008f*std::abs(std::sin(t*8)); break;
-        case Motion::Hop: x+=v*.045f*t; y-=.045f*std::abs(std::sin(t*4)); break;
-        case Motion::Crawl: x+=v*.015f*t; break;
-        case Motion::Fly: x+=v*.085f*t; y+=.035f*std::sin(t*2); break;
-        case Motion::Flutter: x+=v*.045f*t+.025f*std::sin(t*5); y+=.045f*std::sin(t*4); break;
-        case Motion::Swim: x+=v*.045f*t; y+=.015f*std::sin(t*3); break;
-        case Motion::Float: x+=v*.025f*t; y+=.006f*std::sin(t*3); break;
-        case Motion::Drive: x+=v*.075f*t; break;
-        case Motion::Drift: x+=v*.025f*t; y+=.035f*std::sin(t*.7f); break;
-        case Motion::Rise: y-=.075f*o.speed*t; break;
-        case Motion::Still: y-=.006f*std::abs(std::sin(t*2)); break;
-    }
-    if(l.type==LandscapeType::Empty || zone==SZ::Space) {
-        return {reflectPath(x,.10f,.90f),m==Motion::Rise?std::max(.10f,y):reflectPath(y,.15f,.90f)};
-    }
-    if(zone==SZ::Air) return {reflectPath(x,.13f,.87f),reflectPath(y,.19f,.50f)};
-    if(l.type==LandscapeType::River && (zone==SZ::Water || zone==SZ::Surface)) {
-        y=reflectPath(o.y+v*.025f*t,.69f,.88f);
-        float i=(y-.52f)/.03f;
-        return {.5f+.13f*std::sin(i*.36f+l.a[0]),y};
-    }
-    if(l.type==LandscapeType::Swamp && (zone==SZ::Water || zone==SZ::Surface))
-        {
-        y=reflectPath(y,LakeWaterFar,LakeWaterNear);
-        float edge=lakeEdge(y)*.75f;
-        return {reflectPath(x,LakeX-edge,LakeX+edge),y};
-    }
-    if(l.type==LandscapeType::Coast && (zone==SZ::Water || zone==SZ::Surface))
-        return {reflectPath(x,.13f,.87f),reflectPath(y,SeaHorizon+.05f,BeachHorizon-.05f)};
-    if(l.type==LandscapeType::Coast) return {reflectPath(x,.13f,.87f),std::clamp(y,BeachHorizon+.025f,.94f)};
-    if(l.type==LandscapeType::Village && zone==SZ::Road) {
-        y=reflectPath(o.y+v*.035f*t,.72f,.89f);
-        return {.50f+(o.x-.50f)*(y-.64f)/.24f,y};
-    }
-    if(l.type==LandscapeType::River || l.type==LandscapeType::Swamp) {
-        if(l.type==LandscapeType::Swamp && o.y>=LakeFront)
-            return {reflectPath(x,.10f,.90f),std::clamp(y,LakeFront,LakeBankNear)};
-        y=std::clamp(y,l.type==LandscapeType::Swamp?LakeBankFar:.57f,
-                     l.type==LandscapeType::Swamp?LakeBankNear:.94f);
-        return bankPosition(l,x,y,o.x<.5f?false:true);
-    }
-    if((openGround(l.type) || l.type==LandscapeType::Desert) && zone==SZ::Ground)
-        return {reflectPath(x,.13f,.87f),std::clamp(y,OpenGroundHorizon+.025f,OpenGroundNear)};
-    return {reflectPath(x,.13f,.87f),std::max(.55f,std::min(y,.90f))};
-}
-
-// Fade objects that no longer belong to the scene; do not resurrect them.
-static void reconcileObjects(std::vector<Obj>& objects,const Landscape& l,bool moved) {
-    for(auto& o:objects) {
-        if(objectWeight(o.kind,l)==0) o.life=std::min(o.life,o.age+.35f);
-        else if(moved && l.type!=LandscapeType::Empty) {
-            Vector2 p=spawnPosition(o.kind,l); o.x=p.x; o.y=p.y; o.motionAge=0;
-        }
-    }
-}
+#include "world/landscape.h"
+#include "world/terrain.h"
+#include "objects/object.h"
+#include "objects/motion.h"
 
 // Seasonal palette helpers: only terrain and vegetation are recolored.
 static Color groundColor(const Landscape& l, Color summer) {
@@ -1238,7 +1027,7 @@ int main() {
                 continue;
             }
             if (key==KEY_BACKSPACE) {
-                for (auto &o:objects)o.life=std::min(o.life, o.age+.35f);
+                fadeObjects(objects);
                 continue;
             }
             if (key==KEY_ENTER||key==KEY_KP_ENTER) { land.nextDaytime(); continue; }
@@ -1260,18 +1049,14 @@ int main() {
                 continue;
             }
             if (key==KEY_LEFT_CONTROL||key==KEY_RIGHT_CONTROL) {
-                for(auto& o:objects) {
-                    Vector2 p=motionPosition(o,land); o.x=p.x; o.y=p.y; o.motionAge=0;
-                }
+                reanchorObjects(objects,land);
                 land.change(LandscapeType::Empty);
                 continue;
             }
             int k=chooseObject(land);
             if(k<0) continue;
             Vector2 p=spawnPosition(k,land);
-            if (objects.size()>=100)objects.erase(objects.begin());
-            objects.push_back({k, p.x, p.y, R(.055, .105), 0, R(12, 24), R(0, 6.28),
-                0, GetRandomValue(0,1)?1.f:-1.f, R(.75f,1.25f)});
+            addObject(objects,k,p);
             objects.back().nextCall=callInterval(k,land)*R(.8f,1.4f);
             if (audio&&clock-lastSound>.09f) {
                 mixer.play(k,p.x,acousticDepth(land,k,p.y),objects.back().speed);
@@ -1297,10 +1082,7 @@ int main() {
         diag.audio=GetTime()-audioBegin;
 
         // Object lifetime update
-        for (auto &o:objects) { o.age+=dt; o.motionAge+=dt; }
-        objects.erase(std::remove_if(objects.begin(), objects.end(), [](const Obj&o) {
-            return o.age>=o.life;
-        }), objects.end());
+        updateObjects(objects,dt);
 
         // Render background and objects
         const double bgBegin=GetTime();

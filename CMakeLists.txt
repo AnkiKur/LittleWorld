@@ -12,7 +12,9 @@ FetchContent_Declare(raylib URL https://github.com/raysan5/raylib/archive/refs/t
 FetchContent_MakeAvailable(raylib)
 add_executable(LittleWorld main.cpp keyboard_guard.cpp
  src/objects/catalog.cpp
- src/objects/art.cpp)
+ src/objects/art.cpp
+ src/objects/object.cpp
+ src/objects/motion.cpp)
 target_include_directories(LittleWorld PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_link_libraries(LittleWorld PRIVATE raylib)
 if(APPLE)
