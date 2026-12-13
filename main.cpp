@@ -1744,7 +1744,7 @@ struct Diagnostics {
         char buf[192];
         auto text=[&](const char* v,Color c=RAYWHITE){DrawText(v,x,y,font,c); y+=line;};
         text("LITTLEWORLD / DIAGNOSTICS [F2]",SKYBLUE);
-        text(unlimited?"F3: Uncapped (VSync off requested)":"F3: 60 FPS (VSync on requested)",SKYBLUE);
+        text(unlimited?"F3: Uncapped (VSync off requested)":"F3: 60 FPS (software limit)",SKYBLUE);
         float sum=0,peak=0; for(size_t i=0;i<count;i++){sum+=frames[i]; peak=std::max(peak,frames[i]);}
         float avg=count?sum/count:0;
         std::snprintf(buf,sizeof(buf),"FPS %.1f | frame %.2f ms | max %.2f",avg>0?1000.f/avg:0,avg,peak); text(buf);
@@ -1834,7 +1834,7 @@ int main() {
             if (key==KEY_F3) {
                 diag.unlimited=!diag.unlimited;
                 if(diag.unlimited) { ClearWindowState(FLAG_VSYNC_HINT); SetTargetFPS(0); }
-                else { SetWindowState(FLAG_VSYNC_HINT); SetTargetFPS(60); }
+                else { SetTargetFPS(60); }
                 diag.cursor=diag.count=0;
                 continue;
             }
