@@ -25,7 +25,7 @@ static float reflectPath(float v,float lo,float hi) {
     if(q<0) q+=2*span;
     return lo+(q<=span?q:2*span-q);
 }
-Vector2 motionPosition(const Obj& o,const Landscape& l) {
+static Vector2 terrainMotionPosition(const Obj& o,const Landscape& l) {
     const float t=o.motionAge, v=o.speed*o.direction;
     float x=o.x,y=o.y;
     const auto m=motionFor(o.kind);
@@ -75,4 +75,19 @@ Vector2 motionPosition(const Obj& o,const Landscape& l) {
     if((openGround(l.type) || l.type==LandscapeType::Desert) && zone==SZ::Ground)
         return {reflectPath(x,.13f,.87f),std::clamp(y,OpenGroundHorizon+.025f,OpenGroundNear)};
     return {reflectPath(x,.13f,.87f),std::max(.55f,std::min(y,.90f))};
+}
+
+Vector2 motionPosition(const Obj& o,const Landscape& l) {
+    Vector2 p=terrainMotionPosition(o,l);
+    const int w=GetScreenWidth(), h=GetScreenHeight();
+    if(w<=0 || h<=StatusHeight+ObjectBottomPadding) return p;
+    // Keep the center inside the playable area, reserving room for artwork.
+    // On the narrow lake shore preserve terrain placement; rendering fits the sprite.
+    const float reserve=std::min(w,h)*o.size*.65f;
+    const float bottom=float(h-StatusHeight-ObjectBottomPadding);
+    const float limit=std::max(0.f,(bottom-reserve)/h);
+    if(l.type==LandscapeType::Swamp || l.type==LandscapeType::River)
+        p.y=std::min(p.y,bottom/h);
+    else p.y=std::min(p.y,limit);
+    return p;
 }

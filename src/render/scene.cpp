@@ -57,7 +57,8 @@ void drawObjects(const std::vector<Obj>& objects,const Landscape& land,int w,int
     std::stable_sort(order.begin(),order.begin()+count,[](const RenderItem& a,const RenderItem& b) {
         return a.position.y<b.position.y;
     });
-    if(land.type==LandscapeType::Swamp) BeginScissorMode(0,0,w,std::max(0,h-StatusHeight));
+    if(w<=0 || h<=StatusHeight+ObjectBottomPadding) return;
+    BeginScissorMode(0,0,w,h-StatusHeight);
     for(size_t i=0;i<count;i++) {
         const auto& o=*order[i].object;
         float a=std::min({1.f, o.age/.3f, (o.life-o.age)/.35f});
@@ -65,9 +66,10 @@ void drawObjects(const std::vector<Obj>& objects,const Landscape& land,int w,int
         Vector2 p=order[i].position;
         const auto zone=catalog[o.kind].zone;
         scale*=perspective(land,zone,p.y);
-        // Reserve room for the sprite and its contact shadow above the status strip.
-        if(land.type==LandscapeType::Swamp && zone!=SZ::Air && zone!=SZ::Space)
-            scale=std::min(scale,std::max(1.f,(h-StatusHeight-p.y*h)/1.1f));
+        // Fit the complete animated sprite and contact effect above the status strip.
+        const float room=h-StatusHeight-ObjectBottomPadding-p.y*h;
+        if(room<=0.f) continue;
+        scale=std::min(scale,room/ObjectLowerExtent);
         contactEffect(land,zone,p,scale,a,w,h,clock);
         Obj future=o;
         future.motionAge+=.025f;
@@ -86,5 +88,5 @@ void drawObjects(const std::vector<Obj>& objects,const Landscape& land,int w,int
         art(o.kind, p.x*w, p.y*h, scale, a, clock+o.phase,
             facing,o.motionAge*o.speed*9.f);
     }
-    if(land.type==LandscapeType::Swamp) EndScissorMode();
+    EndScissorMode();
 }

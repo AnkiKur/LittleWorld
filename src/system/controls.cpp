@@ -84,6 +84,7 @@ bool Controls::update(float dt,float clock,std::vector<Obj>& objects,Landscape& 
             if(k<0) continue;
             Vector2 p=spawnPosition(k,land);
             addObject(objects,k,p);
+            p=motionPosition(objects.back(),land);
             objects.back().nextCall=callInterval(k,land)*R(.8f,1.4f);
             if (audio&&clock-lastSound>.09f) {
                 mixer.play(k,p.x,acousticDepth(land,k,p.y),objects.back().speed);
