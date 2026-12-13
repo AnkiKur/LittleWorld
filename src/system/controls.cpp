@@ -12,11 +12,14 @@
 
 bool Controls::update(float dt,float clock,std::vector<Obj>& objects,Landscape& land,Diagnostics& diag,AudioEngine& mixer,bool audio,float& lastSound) {
         // Hold Escape to exit
-        if (IsKeyDown(KEY_ESCAPE)) {
-            esc+=dt;
-            if (esc>=5)return false;
+        if (IsWindowFocused() && IsKeyDown(KEY_ESCAPE)) {
+            if (escapeHoldStart<0) escapeHoldStart=GetTime();
+            esc=std::clamp(float((GetTime()-escapeHoldStart)/ExitHoldSeconds),0.f,1.f);
+            if (esc>=1.f) return false;
+        } else {
+            escapeHoldStart=-1;
+            esc=0;
         }
-        else esc=0;
 
         // Diagnostic mode requires a fresh, uninterrupted five-second hold.
         if (IsWindowFocused() && IsKeyDown(KEY_F2)) {
@@ -105,7 +108,7 @@ void Controls::draw(int w,int h) const {
                 {"Alt","Clear weather"}, {"Ctrl","Clear landscape"},
                 {"Backspace","Clear objects"}, {"Delete","Clear all"},
                 {"Other button","Spawn objects"}, {"F1","Help"},
-                {"Esc","Hold 5 seconds to exit"}
+                {"Esc","Hold 3 seconds to exit"}
             };
             constexpr int starts[]={0,4,8,11};
             int font=std::clamp(h/32,12,36);
@@ -148,5 +151,5 @@ void Controls::draw(int w,int h) const {
                 }
             }
         }
-        if (esc>0)DrawRectangle(0, h-StatusHeight, w*esc/5, StatusHeight, GRAY);
+        if (esc>0) DrawRectangle(0,0,w,h,Fade(BLACK,esc));
 }

@@ -6,6 +6,8 @@ class AudioEngine;
 struct Landscape;
 
 class Controls {
+    static constexpr double ExitHoldSeconds=3.0;
+    double escapeHoldStart=-1;
     float esc=0;
     double helpUntil=0, diagnosticHoldStart=-1;
     bool diagnosticHoldConsumed=false;

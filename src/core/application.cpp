@@ -76,7 +76,12 @@ int Application::run() {
         clock+=dt;
         int w=GetScreenWidth(), h=GetScreenHeight();
 
-        if (!controls.update(dt,clock,objects,land,diag,mixer,audio,lastSound)) break;
+        if (!controls.update(dt,clock,objects,land,diag,mixer,audio,lastSound)) {
+            BeginDrawing();
+            ClearBackground(BLACK);
+            EndDrawing();
+            break;
+        }
 
         const double audioBegin=GetTime();
         worldAudio.update(mixer,land);
