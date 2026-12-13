@@ -16,7 +16,7 @@ static Color C(int r, int g, int b) {
     return Color{(unsigned char)r, (unsigned char)g, (unsigned char)b, 255};
 }
 
-// Object artwork (20 kinds)
+// Object artwork (catalog order)
 static void art(int k, float x, float y, float s, float alpha, float t) {
     auto e=[&](float a, float b, float w, float h, Color c) {
         DrawEllipse((int)(x+a*s), (int)(y+b*s), w*s, h*s, Fade(c, alpha));
@@ -204,6 +204,47 @@ static void art(int k, float x, float y, float s, float alpha, float t) {
             e(0, 0, .45, .72, PURPLE);
             tri(-.35, -.5, .35, -.5, 0, -.85, green);
             break;
+        // Car
+        case 20:
+            e(0,.12,.78,.28,SKYBLUE); e(-.05,-.16,.49,.30,BLUE);
+            e(-.22,-.16,.17,.13,RAYWHITE); e(.16,-.16,.17,.13,RAYWHITE);
+            e(-.46,.32,.18,.18,BLACK); e(.46,.32,.18,.18,BLACK);
+            e(-.46,.32,.07,.07,GRAY); e(.46,.32,.07,.07,GRAY); break;
+        // Satellite
+        case 21:
+            line(-.82,0,.82,0,.12,GRAY);
+            for(int j=-1;j<=1;j+=2) {
+                tri(j*.32,-.28,j*.9,-.28,j*.9,.28,BLUE);
+                tri(j*.32,-.28,j*.9,.28,j*.32,.28,BLUE);
+                line(j*.6,-.28,j*.6,.28,.025,SKYBLUE);
+                line(j*.32,0,j*.9,0,.025,SKYBLUE);
+            }
+            e(0,0,.25,.35,LIGHTGRAY); line(0,-.2,.15,-.65,.06,GRAY);
+            e(.15,-.65,.13,.06,RAYWHITE); break;
+        // Camel
+        case 22:
+            e(-.15,.1,.60,.32,BEIGE); e(-.38,-.16,.25,.30,brown); e(.08,-.16,.25,.30,brown);
+            line(.35,.1,.53,-.52,.23,BEIGE); e(.65,-.55,.25,.15,BEIGE);
+            e(.7,-.59,.04,.04,BLACK);
+            for(int j=0;j<4;j++) line(-.45+j*.28,.23,-.45+j*.28,.72,.10,brown);
+            break;
+        // Rocket
+        case 23:
+            e(0,-.08,.26,.65,RAYWHITE); tri(-.24,-.42,.24,-.42,0,-.94,RED);
+            e(0,-.15,.14,.14,SKYBLUE); tri(-.19,.25,-.46,.64,-.19,.55,RED);
+            tri(.19,.25,.46,.64,.19,.55,RED); tri(-.15,.48,.15,.48,0,.83+.08*sin(t*12),orange); break;
+        // Frog
+        case 24:
+            e(0,.13,.62,.40,green); e(-.33,-.23,.22,.24,green); e(.33,-.23,.22,.24,green);
+            e(-.33,-.24,.13,.14,WHITE); e(.33,-.24,.13,.14,WHITE); eyes(.33,-.24);
+            line(-.25,.18,.25,.18,.035,DARKGREEN); break;
+        // Tractor
+        case 25:
+            e(-.35,.24,.31,.31,BLACK); e(.48,.35,.20,.20,BLACK);
+            e(-.35,.24,.14,.14,GRAY); e(.48,.35,.09,.09,GRAY);
+            line(-.48,.02,.58,.02,.28,green); line(-.38,-.12,-.38,-.49,.40,green);
+            line(-.38,-.20,-.38,-.43,.25,SKYBLUE); line(.42,-.10,.42,-.39,.06,GRAY); break;
+
     }
 }
 
@@ -267,6 +308,106 @@ struct Landscape {
         for (auto &v:a)v=R(0, 1);
     }
 };
+
+// Object catalog: order matches art() and the existing sound bank.
+// Landscape columns: Forest, Meadow, Coast, Mountains, WinterForest,
+// Village, City, Swamp, WheatField, River, Desert, Jungle, Space.
+enum class ObjectCategory { Animal, Insect, Fruit, Vegetable, Vehicle, Spacecraft };
+enum class SpawnZone { Ground, Air, Water, Surface, Road, Space };
+constexpr int LANDSCAPE_COUNT=static_cast<int>(LandscapeType::Count);
+struct ObjectDefinition {
+    const char* name;
+    ObjectCategory category;
+    SpawnZone zone;
+    bool winterAllowed;
+    std::array<int, LANDSCAPE_COUNT> weights;
+};
+using OC=ObjectCategory;
+using SZ=SpawnZone;
+static constexpr ObjectDefinition catalog[]={
+    {"Bear",      OC::Animal, SZ::Ground, false, {3,1,0,2,0,1,0,0,0,1,0,0,0}},
+    {"Rabbit",    OC::Animal, SZ::Ground, true,  {3,3,0,2,3,2,0,1,2,1,0,0,0}},
+    {"Cat",       OC::Animal, SZ::Ground, true,  {1,1,1,0,0,3,3,0,1,0,0,0,0}},
+    {"Dog",       OC::Animal, SZ::Ground, true,  {1,2,2,1,1,3,3,0,1,1,0,0,0}},
+    {"Elephant",  OC::Animal, SZ::Ground, false, {0,0,0,0,0,0,0,0,0,0,0,3,0}},
+    {"Pig",       OC::Animal, SZ::Ground, true,  {0,1,0,0,0,3,0,0,1,0,0,0,0}},
+    {"Cow",       OC::Animal, SZ::Ground, true,  {0,3,0,1,0,3,0,0,2,1,0,0,0}},
+    {"Duck",      OC::Animal, SZ::Surface,true,  {0,0,1,0,0,0,0,3,0,3,0,0,0}},
+    {"Fish",      OC::Animal, SZ::Water,  true,  {0,0,3,0,0,0,0,2,0,3,0,0,0}},
+    {"Butterfly", OC::Insect, SZ::Air,    false, {2,3,1,1,0,2,1,2,2,2,0,3,0}},
+    {"Apple",     OC::Fruit, SZ::Ground,  false, {1,1,0,0,0,3,1,0,1,0,0,0,0}},
+    {"Orange",    OC::Fruit, SZ::Ground,  false, {0,0,0,0,0,2,1,0,0,0,0,2,0}},
+    {"Banana",    OC::Fruit, SZ::Ground,  false, {0,0,0,0,0,1,1,0,0,0,0,3,0}},
+    {"Pear",      OC::Fruit, SZ::Ground,  false, {1,1,0,0,0,3,1,0,1,0,0,0,0}},
+    {"Grapes",    OC::Fruit, SZ::Ground,  false, {0,1,0,0,0,3,1,0,2,0,0,0,0}},
+    {"Carrot",    OC::Vegetable,SZ::Ground,false,{0,1,0,0,0,3,1,0,3,0,0,0,0}},
+    {"Tomato",    OC::Vegetable,SZ::Ground,false,{0,0,0,0,0,3,1,0,3,0,0,0,0}},
+    {"Broccoli",  OC::Vegetable,SZ::Ground,false,{0,0,0,0,0,3,1,0,3,0,0,0,0}},
+    {"Pumpkin",   OC::Vegetable,SZ::Ground,false,{0,1,0,0,0,3,1,0,3,0,0,0,0}},
+    {"Eggplant",  OC::Vegetable,SZ::Ground,false,{0,0,0,0,0,3,1,0,3,0,0,0,0}},
+    {"Car",       OC::Vehicle,SZ::Road,true,     {0,0,0,0,0,2,3,0,0,0,0,0,0}},
+    {"Satellite", OC::Spacecraft,SZ::Space,true, {0,0,0,0,0,0,0,0,0,0,0,0,3}},
+    {"Camel",     OC::Animal,SZ::Ground,true,    {0,0,0,0,0,0,0,0,0,0,3,0,0}},
+    {"Rocket",    OC::Spacecraft,SZ::Space,true, {0,0,0,0,0,0,0,0,0,0,0,0,2}},
+    {"Frog",      OC::Animal,SZ::Ground,false,  {0,1,0,0,0,0,0,3,0,2,0,0,0}},
+    {"Tractor",   OC::Vehicle,SZ::Ground,true,  {0,1,0,0,0,3,0,0,3,0,0,0,0}},
+};
+constexpr int OBJECT_COUNT=sizeof(catalog)/sizeof(catalog[0]);
+
+static int objectWeight(int k,const Landscape& l) {
+    const auto& d=catalog[k];
+    if(l.type==LandscapeType::Empty) return 1;
+    if(l.season==Season::Winter && !d.winterAllowed) return 0;
+    if(l.season==Season::Winter && (l.type==LandscapeType::River || l.type==LandscapeType::Swamp)
+        && (d.zone==SZ::Water || d.zone==SZ::Surface)) return 0;
+    return d.weights[static_cast<int>(l.type)];
+}
+static int chooseObject(const Landscape& l) {
+    int total=0;
+    for(int k=0;k<OBJECT_COUNT;k++) total+=objectWeight(k,l);
+    if(total==0) return -1;
+    int ticket=GetRandomValue(1,total);
+    for(int k=0;k<OBJECT_COUNT;k++) {
+        ticket-=objectWeight(k,l);
+        if(ticket<=0) return k;
+    }
+    return -1;
+}
+
+// Coordinates follow the terrain drawn by background().
+static Vector2 spawnPosition(int k,const Landscape& l) {
+    const auto zone=catalog[k].zone;
+    if(l.type==LandscapeType::Empty || zone==SZ::Space) return {R(.13f,.87f),R(.19f,.81f)};
+    if(zone==SZ::Air) return {R(.13f,.87f),R(.23f,.48f)};
+    if(l.type==LandscapeType::Coast) {
+        if(zone==SZ::Water || zone==SZ::Surface) return {R(.13f,.87f),R(.59f,.65f)};
+        return {R(.13f,.87f),R(.86f,.89f)};
+    }
+    if(l.type==LandscapeType::River) {
+        if(zone==SZ::Water || zone==SZ::Surface) {
+            float y=R(.79f,.86f), i=(y-.52f)/.03f;
+            return {.5f+.13f*std::sin(i*.36f+l.a[0]),y};
+        }
+        return {GetRandomValue(0,1)? .85f:.15f,R(.76f,.87f)};
+    }
+    if(l.type==LandscapeType::Swamp) {
+        if(zone==SZ::Water || zone==SZ::Surface) return {R(.32f,.68f),R(.75f,.83f)};
+        return {GetRandomValue(0,1)? .90f:.10f,R(.60f,.66f)};
+    }
+    if(l.type==LandscapeType::City) return {R(.13f,.87f),zone==SZ::Road?.87f:.79f};
+    if(l.type==LandscapeType::Village && zone==SZ::Road) return {R(.46f,.54f),.88f};
+    return {R(.13f,.87f),R(.77f,.87f)};
+}
+
+// Fade objects that no longer belong to the scene; do not resurrect them.
+static void reconcileObjects(std::vector<Obj>& objects,const Landscape& l,bool moved) {
+    for(auto& o:objects) {
+        if(objectWeight(o.kind,l)==0) o.life=std::min(o.life,o.age+.35f);
+        else if(moved && l.type!=LandscapeType::Empty) {
+            Vector2 p=spawnPosition(o.kind,l); o.x=p.x; o.y=p.y;
+        }
+    }
+}
 
 // Seasonal palette helpers: only terrain and vegetation are recolored.
 static Color groundColor(const Landscape& l, Color summer) {
@@ -515,8 +656,8 @@ int main() {
     // Audio initialization
     InitAudioDevice();
     bool audio=IsAudioDeviceReady();
-    std::array<Sound, 20> sounds{};
-    if (audio)for (int i=0;i<20;i++)sounds[i]=tone(i);
+    std::array<Sound, OBJECT_COUNT> sounds{};
+    if (audio)for (int i=0;i<OBJECT_COUNT;i++)sounds[i]=tone(i);
 
     // Scene state
     std::vector<Obj> objects;
@@ -549,21 +690,24 @@ int main() {
                 continue;
             }
             if (key==KEY_ENTER||key==KEY_KP_ENTER) { land.nextDaytime(); continue; }
-            if (key==KEY_LEFT_SHIFT||key==KEY_RIGHT_SHIFT) { land.nextSeason(); continue; }
+            if (key==KEY_LEFT_SHIFT||key==KEY_RIGHT_SHIFT) { land.nextSeason(); reconcileObjects(objects,land,false); continue; }
             if (key==KEY_TAB) { land.nextWeather(); continue; }
             if (key==KEY_LEFT_ALT||key==KEY_RIGHT_ALT) { land.weather=Weather::Clear; continue; }
             if (key==KEY_SPACE) {
                 land.change(static_cast<LandscapeType>(GetRandomValue(0,
                     static_cast<int>(LandscapeType::Count)-1)));
+                reconcileObjects(objects,land,true);
                 continue;
             }
             if (key==KEY_LEFT_CONTROL||key==KEY_RIGHT_CONTROL) {
                 land.change(LandscapeType::Empty);
                 continue;
             }
-            int k=GetRandomValue(0, 19);
+            int k=chooseObject(land);
+            if(k<0) continue;
+            Vector2 p=spawnPosition(k,land);
             if (objects.size()>=100)objects.erase(objects.begin());
-            objects.push_back({k, R(.13, .87), R(.19, .81), R(.055, .105), 0, R(12, 24), R(0, 6.28)});
+            objects.push_back({k, p.x, p.y, R(.055, .105), 0, R(12, 24), R(0, 6.28)});
             if (audio&&clock-lastSound>.09f) {
                 PlaySound(sounds[k]);
                 lastSound=clock;
