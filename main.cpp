@@ -3,6 +3,7 @@
 #include <cmath>
 #include <algorithm>
 #include <array>
+#include "keyboard_guard.h"
 
 // Object state and shared helpers
 struct Obj {
@@ -652,6 +653,7 @@ int main() {
     ToggleFullscreen();
     SetTargetFPS(60);
     HideCursor();
+    KeyboardGuard keyboardGuard(GetWindowHandle());
 
     // Audio initialization
     InitAudioDevice();
@@ -732,6 +734,8 @@ int main() {
         if (esc>0)DrawRectangle(0, h-5, w*esc/5, 5, GRAY);
         EndDrawing();
     }
+
+    keyboardGuard.release();
 
     // Release audio resources
     if (audio) {
