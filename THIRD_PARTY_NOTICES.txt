@@ -1,0 +1,8 @@
+LittleWorld uses raylib 5.5 (Ramon Santamaria and contributors), under its
+zlib/libpng license. The LittleWorld license does not replace upstream licenses.
+Upstream license: https://github.com/raysan5/raylib/blob/5.5/LICENSE
+Bundled dependencies: https://github.com/raysan5/raylib/tree/5.5/src/external
+
+For binary distribution, retain the upstream LICENSE and applicable notices
+from bundled dependencies. The release packaging commands preserve the full
+unmodified upstream source snapshot separately, including embedded notices.
