@@ -262,7 +262,7 @@ enum class Weather { Clear, Cloudy, Rain, Snow, Fog, Count };
 // Simplified climate rules, indexed by named landscape rather than numeric IDs.
 static bool seasonal(LandscapeType type) {
     return type!=LandscapeType::Empty && type!=LandscapeType::Space &&
-           type!=LandscapeType::WinterForest && type!=LandscapeType::Desert &&
+           type!=LandscapeType::Desert &&
            type!=LandscapeType::Jungle;
 }
 static bool atmospheric(LandscapeType type) {
@@ -285,8 +285,7 @@ struct Landscape {
     Weather weather=Weather::Clear;
     std::array<float, 24> a{};
     void validate() {
-        if (type==LandscapeType::WinterForest) season=Season::Winter;
-        else if (!seasonal(type)) season=Season::Summer;
+        if (!seasonal(type)) season=Season::Summer;
         if (!atmospheric(type)) daytime=Daytime::Day;
         if (!weatherAllowed(type,season,weather)) weather=Weather::Clear;
     }
@@ -304,6 +303,7 @@ struct Landscape {
     }
     void change(LandscapeType n) {
         type=n;
+        if (n==LandscapeType::WinterForest) season=Season::Winter;
         if (n==LandscapeType::Empty) { season=Season::Summer; daytime=Daytime::Day; weather=Weather::Clear; }
         validate();
         for (auto &v:a)v=R(0, 1);
@@ -476,13 +476,15 @@ static bool extendedBackground(const Landscape& l, int w, int h, float t) {
             return true;
         case LandscapeType::City:
             rect(0,.72f,1,.28f,C(112,122,133));
+            rect(0,.775f,1,.035f,groundColor(l,C(132,188,100)));
             for (int i=0;i<9;i++) {
                 float x=i/9.f+.008f, y=.16f+.33f*l.a[i];
                 rect(x,y,.095f,.72f-y,C(145+int(55*l.a[i+9]),155,178));
                 for(int j=0;j<2;j++) for(float yy=y+.035f;yy<.66f;yy+=.075f)
                     rect(x+.016f+j*.042f,yy,.025f,.038f,C(244,229,169));
             }
-            rect(0,.72f,1,.055f,C(206,202,192));
+            rect(0,.72f,1,.055f,groundColor(l,C(206,202,192)));
+            for(int i=0;i<5;i++) tree(.10f+i*.20f,.80f,.065f);
             for(int i=0;i<12;i++) rect(i/12.f,.88f,.045f,.009f,WHITE);
             return true;
         case LandscapeType::Swamp:
@@ -571,7 +573,7 @@ static void background(const Landscape& l, int w, int h, float t) {
     if (extendedBackground(l,w,h,t)) return;
     if (l.type==LandscapeType::Coast) {
         DrawRectangle(0, h*.48, w, h*.52, C(71, 174, 202));
-        DrawRectangle(0, h*.76, w, h*.24, C(238, 211, 154));
+        DrawRectangle(0, h*.76, w, h*.24, groundColor(l,C(238, 211, 154)));
         for (int i=0;i<12;i++)DrawEllipse(w*l.a[i], h*(.52+.19*l.a[i+12]), w*.04, 2+sin(t+i), WHITE);
         return;
     }
@@ -589,7 +591,7 @@ static void background(const Landscape& l, int w, int h, float t) {
         for (int i=0;i<12;i++) {
             float x=w*l.a[i], y=h*(.55+.25*l.a[i+12]), s=h*(.07+.06*l.a[i]);
             DrawRectangle(x-s*.1, y-s*.1, s*.2, s*.8, BROWN);
-            DrawTriangle({x-s, y}, {x+s, y}, {x, y-s*1.7f}, C(55, 128, 86));
+            DrawTriangle({x-s, y}, {x+s, y}, {x, y-s*1.7f}, leafColor(l,C(55, 128, 86)));
             if (l.season==Season::Winter)DrawTriangle({x-s*.5f, y-s*.85f}, {x+s*.5f, y-s*.85f}, {x, y-s*1.7f}, WHITE);
         }
     }
@@ -692,12 +694,20 @@ int main() {
                 continue;
             }
             if (key==KEY_ENTER||key==KEY_KP_ENTER) { land.nextDaytime(); continue; }
-            if (key==KEY_LEFT_SHIFT||key==KEY_RIGHT_SHIFT) { land.nextSeason(); reconcileObjects(objects,land,false); continue; }
+            if (key==KEY_LEFT_SHIFT||key==KEY_RIGHT_SHIFT) {
+                const auto before=land.season;
+                land.nextSeason();
+                TraceLog(LOG_INFO,"LittleWorld: Shift key=%d landscape=%d season=%d -> %d",key,
+                    static_cast<int>(land.type),static_cast<int>(before),static_cast<int>(land.season));
+                reconcileObjects(objects,land,false);
+                continue;
+            }
             if (key==KEY_TAB) { land.nextWeather(); continue; }
             if (key==KEY_LEFT_ALT||key==KEY_RIGHT_ALT) { land.weather=Weather::Clear; continue; }
             if (key==KEY_SPACE) {
                 land.change(static_cast<LandscapeType>(GetRandomValue(0,
                     static_cast<int>(LandscapeType::Count)-1)));
+                TraceLog(LOG_INFO,"LittleWorld: landscape=%d season=%d",static_cast<int>(land.type),static_cast<int>(land.season));
                 reconcileObjects(objects,land,true);
                 continue;
             }
