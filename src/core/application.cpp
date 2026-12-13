@@ -32,6 +32,30 @@
 #include "system/controls.h"
 
 namespace {
+void drawSplash(double elapsed,float opacity) {
+    const int w=GetScreenWidth(), h=GetScreenHeight();
+    const float s=std::min(w/960.f,h/540.f), x=w*.5f, y=h*.40f;
+    auto tint=[&](Color c){return Fade(c,opacity);};
+    auto circle=[&](float dx,float dy,float r,Color c){DrawCircleV({x+dx*s,y+dy*s},r*s,tint(c));};
+    BeginDrawing();
+    ClearBackground(BLACK);
+    circle(0,0,66,Color{117,185,223,255});
+    circle(-23,-24,13,Color{248,212,119,255});
+    circle(0,24,39,Color{131,186,99,255});
+    DrawRectangle(int(x-3*s),int(y+12*s),int(6*s),int(24*s),tint(Color{128,87,55,255}));
+    DrawTriangle({x-24*s,y+16*s},{x+24*s,y+16*s},{x,y-27*s},tint(Color{57,127,81,255}));
+    circle(-83,-42,3,WHITE); circle(85,-52,5,Color{248,212,119,255});
+    circle(88,37,2,WHITE);
+    auto text=[&](const char* str,int size,float dy,Color c){
+        int font=std::max(1,int(size*s));
+        DrawText(str,(w-MeasureText(str,font))/2,int(y+dy*s),font,tint(c));
+    };
+    text("LittleWorld",54,85,WHITE);
+    text("A little world of endless discovery",22,150,LIGHTGRAY);
+    const Color colors[]={{232,174,86,255},{133,189,112,255},{118,181,223,255},{180,151,216,255},{220,139,135,255}};
+    for(int i=0;i<5;++i) circle((i-2)*19,205+5*std::sin(float(elapsed)*6-i*.8f),4,colors[i]);
+    EndDrawing();
+}
 void drawCredits() {
     const int w=GetScreenWidth(), h=GetScreenHeight();
     const char* lines[]={"LittleWorld", "AnkiKur", "Creator & Project Director",
@@ -68,6 +92,15 @@ int Application::run() {
     HideCursor();
     KeyboardGuard keyboardGuard(GetWindowHandle());
 
+    bool startupCancelled=false;
+    auto progress=[&](){
+        if(startupCancelled) return;
+        BeginDrawing();
+        ClearBackground(BLACK);
+        EndDrawing();
+        if(WindowShouldClose()) startupCancelled=true;
+    };
+    progress();
     // Audio initialization
     Diagnostics diag;
     const double audioStart=GetTime();
@@ -75,10 +108,23 @@ int Application::run() {
     bool audio=IsAudioDeviceReady();
     WorldAudio worldAudio;
     AudioEngine mixer;
-    if(audio && !mixer.start()) TraceLog(LOG_WARNING,"LittleWorld: audio mixer unavailable");
+    if(audio && !mixer.start(progress)) TraceLog(LOG_WARNING,"LittleWorld: audio mixer unavailable");
 
-    if(audio) worldAudio.start();
+    if(audio) worldAudio.start([&](){progress(); mixer.update();});
     diag.startup=GetTime()-audioStart;
+    if(!startupCancelled && !WindowShouldClose()) {
+        drawSplash(0.0,1.f);
+        const double splashStart=GetTime();
+        while(!WindowShouldClose()) {
+            const double elapsed=GetTime()-splashStart;
+            const float opacity=1.f-std::clamp(float((elapsed-2.0)/.5),0.f,1.f);
+            drawSplash(elapsed,opacity);
+            mixer.update();
+            if(elapsed>=2.5) break;
+        }
+    }
+    if(WindowShouldClose()) startupCancelled=true;
+    while(GetKeyPressed()!=0) {} // discard startup keystrokes
     diag.started=GetTime();
 
     // Scene state
@@ -88,7 +134,7 @@ int Application::run() {
     Controls controls;
     SceneTransition sceneTransition;
     bool showCredits=false;
-    while (!WindowShouldClose()) {
+    while (!startupCancelled && !WindowShouldClose()) {
 
         // Frame timing and screen dimensions
         diag.record(GetFrameTime()*1000.f);
