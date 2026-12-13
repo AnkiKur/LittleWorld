@@ -1,5 +1,6 @@
 #pragma once
 #include "world/landscape.h"
+#include "raylib.h"
 #include "core/config.h"
 #include <algorithm>
 #include <cmath>

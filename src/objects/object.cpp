@@ -1,4 +1,5 @@
 #include "objects/object.h"
+#include "core/helpers.h"
 #include "objects/catalog.h"
 #include "objects/motion.h"
 #include "world/terrain.h"

@@ -14,7 +14,11 @@ add_executable(LittleWorld main.cpp keyboard_guard.cpp
  src/objects/catalog.cpp
  src/objects/art.cpp
  src/objects/object.cpp
- src/objects/motion.cpp)
+ src/objects/motion.cpp
+ src/world/landscape.cpp
+ src/world/environment.cpp
+ src/world/background.cpp
+ src/world/atmosphere.cpp)
 target_include_directories(LittleWorld PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_link_libraries(LittleWorld PRIVATE raylib)
 if(APPLE)
