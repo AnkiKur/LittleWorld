@@ -1,4 +1,4 @@
-# LittleWorld 1.0.0
+﻿# LittleWorld 1.0.0
 
 An offline interactive world for young children. Press keys to create animated
 objects and explore landscapes, seasons, weather and times of day. No menus,
@@ -56,3 +56,4 @@ LittleWorld is licensed under the [PolyForm Noncommercial License 1.0.0](https:/
 See `LICENSE` for the license reference and `THIRD_PARTY_NOTICES.txt` for
 upstream licensing information. Commercial licensing requires separate
 permission from the copyright holder.
+
