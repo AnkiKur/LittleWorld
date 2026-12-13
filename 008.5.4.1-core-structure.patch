@@ -1,0 +1,140 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 29d7ff1..620d22c 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -11,6 +11,7 @@ endif()
+ FetchContent_Declare(raylib URL https://github.com/raysan5/raylib/archive/refs/tags/5.5.tar.gz)
+ FetchContent_MakeAvailable(raylib)
+ add_executable(LittleWorld main.cpp keyboard_guard.cpp)
++target_include_directories(LittleWorld PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+ target_link_libraries(LittleWorld PRIVATE raylib)
+ if(APPLE)
+  set_target_properties(LittleWorld PROPERTIES
+diff --git a/main.cpp b/main.cpp
+index 3ffb0ec..7465e18 100644
+--- a/main.cpp
++++ b/main.cpp
+@@ -6,21 +6,9 @@
+ #include <cstdio>
+ #include "keyboard_guard.h"
+ 
+-// Object state and shared helpers
+-struct Obj {
+-    int kind;
+-    float x, y, size, age, life, phase;
+-    float motionAge=0;
+-    float direction=1;
+-    float speed=1;
+-    float nextCall=0;
+-};
+-static float R(float a, float b) {
+-    return a+(b-a)*GetRandomValue(0, 10000)/10000.f;
+-}
+-static Color C(int r, int g, int b) {
+-    return Color{(unsigned char)r, (unsigned char)g, (unsigned char)b, 255};
+-}
++#include "core/types.h"
++#include "core/config.h"
++#include "core/helpers.h"
+ 
+ // Object artwork (catalog order)
+ static void art(int k, float x, float y, float s, float alpha, float t, float facing, float gait) {
+@@ -520,16 +508,6 @@ static void art(int k, float x, float y, float s, float alpha, float t, float fa
+     }
+ }
+ 
+-// Named landscape types; Count is a sentinel, not a drawable scene.
+-enum class LandscapeType {
+-    Empty = -1, Forest, Meadow, Coast, Mountains, WinterForest,
+-    Village, City, Swamp, WheatField, River, Desert, Jungle, Space, Count
+-};
+-
+-enum class Season { Spring, Summer, Autumn, Winter, Count };
+-enum class Daytime { Morning, Day, Evening, Night, Count };
+-enum class Weather { Clear, Cloudy, Rain, Snow, Fog, Count };
+-
+ // Simplified climate rules, indexed by named landscape rather than numeric IDs.
+ static bool seasonal(LandscapeType type) {
+     return type!=LandscapeType::Empty && type!=LandscapeType::Space &&
+@@ -584,9 +562,6 @@ struct Landscape {
+ // Object catalog: order matches art() and the existing sound bank.
+ // Landscape columns: Forest, Meadow, Coast, Mountains, WinterForest,
+ // Village, City, Swamp, WheatField, River, Desert, Jungle, Space.
+-enum class ObjectCategory { Animal, Insect, Fruit, Vegetable, Vehicle, Spacecraft, Plant, Nature };
+-enum class SpawnZone { Ground, Air, Water, Surface, Road, Space };
+-constexpr int LANDSCAPE_COUNT=static_cast<int>(LandscapeType::Count);
+ struct ObjectDefinition {
+     const char* name;
+     ObjectCategory category;
+@@ -718,12 +693,6 @@ static bool openGround(LandscapeType type) {
+            type==LandscapeType::Meadow || type==LandscapeType::Mountains ||
+            type==LandscapeType::WheatField;
+ }
+-constexpr float OpenGroundHorizon=.48f, OpenGroundNear=.91f, OpenGroundFar=.56f;
+-constexpr float SeaHorizon=.30f, BeachHorizon=.64f;
+-constexpr float LakeX=.50f, LakeY=.66f, LakeRX=.38f, LakeRY=.17f;
+-constexpr float LakeGround=.48f, LakeWaterFar=.55f, LakeWaterNear=.77f;
+-constexpr float LakeBankFar=.53f, LakeBankNear=.89f, LakeFront=.86f;
+-constexpr int StatusHeight=5;
+ static float lakeEdge(float y) {
+     float q=(y-LakeY)/LakeRY;
+     return LakeRX*std::sqrt(std::max(0.f,1.f-q*q));
+diff --git a/src/core/config.h b/src/core/config.h
+new file mode 100644
+index 0000000..288234a
+--- /dev/null
++++ b/src/core/config.h
+@@ -0,0 +1,8 @@
++#pragma once
++
++constexpr float OpenGroundHorizon=.48f, OpenGroundNear=.91f, OpenGroundFar=.56f;
++constexpr float SeaHorizon=.30f, BeachHorizon=.64f;
++constexpr float LakeX=.50f, LakeY=.66f, LakeRX=.38f, LakeRY=.17f;
++constexpr float LakeGround=.48f, LakeWaterFar=.55f, LakeWaterNear=.77f;
++constexpr float LakeBankFar=.53f, LakeBankNear=.89f, LakeFront=.86f;
++constexpr int StatusHeight=5;
+diff --git a/src/core/helpers.h b/src/core/helpers.h
+new file mode 100644
+index 0000000..a3db385
+--- /dev/null
++++ b/src/core/helpers.h
+@@ -0,0 +1,9 @@
++#pragma once
++#include "raylib.h"
++
++inline float R(float a, float b) {
++    return a+(b-a)*GetRandomValue(0, 10000)/10000.f;
++}
++inline Color C(int r, int g, int b) {
++    return Color{(unsigned char)r, (unsigned char)g, (unsigned char)b, 255};
++}
+diff --git a/src/core/types.h b/src/core/types.h
+new file mode 100644
+index 0000000..47cf715
+--- /dev/null
++++ b/src/core/types.h
+@@ -0,0 +1,24 @@
++#pragma once
++
++struct Obj {
++    int kind;
++    float x, y, size, age, life, phase;
++    float motionAge=0;
++    float direction=1;
++    float speed=1;
++    float nextCall=0;
++};
++
++// Named landscape types; Count is a sentinel, not a drawable scene.
++enum class LandscapeType {
++    Empty = -1, Forest, Meadow, Coast, Mountains, WinterForest,
++    Village, City, Swamp, WheatField, River, Desert, Jungle, Space, Count
++};
++
++enum class Season { Spring, Summer, Autumn, Winter, Count };
++enum class Daytime { Morning, Day, Evening, Night, Count };
++enum class Weather { Clear, Cloudy, Rain, Snow, Fog, Count };
++
++enum class ObjectCategory { Animal, Insect, Fruit, Vegetable, Vehicle, Spacecraft, Plant, Nature };
++enum class SpawnZone { Ground, Air, Water, Surface, Road, Space };
++constexpr int LANDSCAPE_COUNT=static_cast<int>(LandscapeType::Count);

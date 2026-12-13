@@ -4,7 +4,8 @@
 #include <algorithm>
 #include <array>
 #include <cstdio>
-#include "keyboard_guard.h"
+#include "system/keyboard_guard.h"
+#include "core/application.h"
 
 #include "core/types.h"
 #include "core/config.h"
@@ -30,7 +31,7 @@
 #include "system/diagnostics.h"
 #include "system/controls.h"
 
-int main() {
+int Application::run() {
 
     // Window and fullscreen setup
     SetConfigFlags(FLAG_VSYNC_HINT|FLAG_WINDOW_RESIZABLE);
@@ -120,4 +121,5 @@ int main() {
     }
     sceneTransition.release();
     CloseWindow();
+    return 0;
 }

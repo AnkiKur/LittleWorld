@@ -10,7 +10,9 @@ if(MSVC)
 endif()
 FetchContent_Declare(raylib URL https://github.com/raysan5/raylib/archive/refs/tags/5.5.tar.gz)
 FetchContent_MakeAvailable(raylib)
-add_executable(LittleWorld main.cpp keyboard_guard.cpp
+add_executable(LittleWorld src/main.cpp
+ src/core/application.cpp
+ src/system/keyboard_guard.cpp
  src/objects/catalog.cpp
  src/objects/art.cpp
  src/objects/object.cpp
