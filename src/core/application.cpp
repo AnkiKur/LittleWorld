@@ -6,6 +6,9 @@
 #include <cstdio>
 #include "system/keyboard_guard.h"
 #include "core/application.h"
+#ifdef __APPLE__
+#include "system/macos_presentation.h"
+#endif
 
 #include "core/types.h"
 #include "core/config.h"
@@ -83,6 +86,7 @@ int Application::run() {
 #ifdef __APPLE__
     // Avoid exclusive display-mode changes on macOS.
     ToggleBorderlessWindowed();
+    MacOSPresentation presentation;
 #else
     int mon=GetCurrentMonitor();
     SetWindowSize(GetMonitorWidth(mon), GetMonitorHeight(mon));
@@ -205,6 +209,9 @@ int Application::run() {
         }
     }
     keyboardGuard.release();
+#ifdef __APPLE__
+    presentation.restore();
+#endif
     CloseWindow();
     return 0;
 }
