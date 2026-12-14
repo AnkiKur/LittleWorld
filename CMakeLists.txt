@@ -1,5 +1,8 @@
 cmake_minimum_required(VERSION 3.20)
 project(LittleWorld VERSION 1.0.0 LANGUAGES C CXX)
+if(APPLE)
+    enable_language(OBJC OBJCXX)
+endif()
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 include(FetchContent)
@@ -33,6 +36,8 @@ add_executable(LittleWorld src/main.cpp
 target_include_directories(LittleWorld PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_link_libraries(LittleWorld PRIVATE raylib)
 if(APPLE)
+ target_sources(LittleWorld PRIVATE src/system/macos_presentation.mm)
+ target_link_libraries(LittleWorld PRIVATE "-framework AppKit")
  set_target_properties(LittleWorld PROPERTIES
   MACOSX_BUNDLE TRUE
   MACOSX_BUNDLE_BUNDLE_NAME "LittleWorld"
