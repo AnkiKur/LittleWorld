@@ -26,10 +26,13 @@ while the game is focused; Ctrl+Alt+Del remains available.
 | Backspace | Clear objects |
 | Delete | Clear all |
 | Other ordinary keys | Spawn objects |
-| F1 | Help |
+| F1 (Windows), Fn + F1 (macOS) | Help |
 | F2 (hold 5 seconds) | Toggle diagnostics |
 | F3 (diagnostics enabled) | Toggle frame-rate limit |
 | Escape (hold 3 seconds) | Exit, followed by credits |
+
+On macOS, F1 alone also works if standard function keys are enabled.
+H is an ordinary object-spawning key in macOS 1.0.1 and later.
 
 ## Build from source
 

@@ -40,7 +40,8 @@ Drag LittleWorld.app into Applications and open it there.
 If macOS blocks the app, verify its official source, then use
 Privacy & Security > Open Anyway, if available (Security & Privacy
 on older macOS versions).
-H or F1: controls. Hold Esc for 3 seconds to exit.
+Fn + F1: controls (or F1 if standard function keys are enabled).
+Hold Esc for 3 seconds to exit.
 Ad-hoc signed, not notarized. No internet required to play.
 Minimum target: macOS 11.0; older-system compatibility not yet verified.
 
@@ -48,7 +49,8 @@ Minimum target: macOS 11.0; older-system compatibility not yet verified.
 Перетащите LittleWorld.app в папку «Программы» и запустите оттуда.
 Если macOS блокирует запуск, проверьте источник приложения и используйте
 «Всё равно открыть» в настройках безопасности, если кнопка доступна.
-H или F1: подсказка. Удерживайте Esc 3 секунды для выхода.
+Fn + F1: подсказка (или F1, если включены стандартные функциональные клавиши).
+Удерживайте Esc 3 секунды для выхода.
 Приложение не нотарифицировано Apple. Интернет для игры не нужен.
 Целевая версия macOS 11.0; запуск на старых системах пока не проверен.
 
