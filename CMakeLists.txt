@@ -38,7 +38,13 @@ target_link_libraries(LittleWorld PRIVATE raylib)
 if(APPLE)
  target_sources(LittleWorld PRIVATE src/system/macos_presentation.mm)
  target_link_libraries(LittleWorld PRIVATE "-framework AppKit")
+ target_sources(LittleWorld PRIVATE resources/LittleWorld.icns)
+ set_source_files_properties(resources/LittleWorld.icns PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
  set_target_properties(LittleWorld PROPERTIES
+  MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/resources/Info.plist.in"
+  MACOSX_BUNDLE_ICON_FILE "LittleWorld.icns"
+  MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
+  MACOSX_BUNDLE_BUNDLE_VERSION "1"
   MACOSX_BUNDLE TRUE
   MACOSX_BUNDLE_BUNDLE_NAME "LittleWorld"
   MACOSX_BUNDLE_GUI_IDENTIFIER "local.ankikur.littleworld")
