@@ -50,11 +50,7 @@ bool Controls::update(float dt,float clock,std::vector<Obj>& objects,Landscape& 
                 continue;
             }
             if (key==KEY_F2) continue;
-#ifdef __APPLE__
-            if (key==KEY_F1 || key==KEY_H) { helpUntil=GetTime()+5.0; continue; }
-#else
             if (key==KEY_F1) { helpUntil=GetTime()+5.0; continue; }
-#endif
             if (key==KEY_DELETE) {
                 land.change(LandscapeType::Empty);
                 objects.clear();
@@ -112,7 +108,7 @@ void Controls::draw(int w,int h) const {
                 {"Shift","Season"}, {"Tab","Weather"},
                 {"Option","Clear weather"}, {"Control","Clear landscape"},
                 {"Delete","Clear objects"}, {"Fn + Delete","Clear all"},
-                {"Other keys","Spawn objects"}, {"H / F1","Help"},
+                {"Other keys","Spawn objects"}, {"Fn + F1","Help"},
                 {"Esc","Hold 3 seconds to exit"}
 #else
                 {"Space","New landscape"}, {"Enter","Time of day"},
